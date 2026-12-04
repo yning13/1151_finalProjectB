@@ -1,0 +1,531 @@
+import {
+  calculateItem, calculateMeal, getDailySummary, getDateInTimezone, getRemaining,
+  formatDateLabel, makeCatalogItem, makeId, shiftLocalDate,
+} from "./domain.js";
+import { FOOD_CATALOG, getFoodById, searchFoods } from "./food-catalog.js";
+import {
+  clearDemoData, deleteMeal, deleteWorkout, getSession, loadUserState,
+  saveMeal, saveProfile, saveWorkout, signInDemo, signOutDemo,
+} from "./data-service.js";
+import { recognizeMealImage } from "./mock-ai-service.js";
+import { compressImage } from "./image-service.js";
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const loginView = $("#login-view");
+const appView = $("#app-view");
+const mealDialog = $("#meal-dialog");
+const workoutDialog = $("#workout-dialog");
+const confirmDialog = $("#confirm-dialog");
+const mealDialogContent = $("#meal-dialog-content");
+const workoutDialogContent = $("#workout-dialog-content");
+const confirmDialogContent = $("#confirm-dialog-content");
+
+let session = null;
+let userState = null;
+let selectedDate = null;
+let mealDraft = null;
+let mealTab = "photo";
+let mealSearchQuery = "";
+let currentImageFile = null;
+let currentImageUrl = null;
+let pendingConfirm = null;
+let toastTimer = null;
+
+const MEAL_TYPES = ["早餐", "午餐", "晚餐", "點心"];
+const MEAL_ICONS = { 早餐: "◒", 午餐: "◉", 晚餐: "◍", 點心: "✳" };
+const WORKOUT_TYPES = ["戶外健走", "跑步", "瑜伽", "伸展放鬆", "重訓", "騎自行車", "游泳", "其他活動"];
+const WORKOUT_ICONS = { 戶外健走: "⌁", 跑步: "↗", 瑜伽: "✳", 伸展放鬆: "⌒", 重訓: "▤", 騎自行車: "⌁", 游泳: "≈", 其他活動: "＋" };
+const NUTRIENTS = [
+  { key: "protein", label: "蛋白質", color: "green" },
+  { key: "carbs", label: "碳水化合物", color: "orange" },
+  { key: "fat", label: "脂肪", color: "purple" },
+];
+
+function esc(value = "") {
+  return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+}
+
+function activeTimezone() { return userState?.profile?.timezone || "Asia/Taipei"; }
+function todayInUserTimezone() { return getDateInTimezone(new Date(), activeTimezone()); }
+function timeInTimezone(timezone = activeTimezone()) {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.hour}:${values.minute}`;
+}
+
+function setScreen() {
+  session = getSession();
+  if (!session) {
+    loginView.hidden = false;
+    appView.hidden = true;
+    return;
+  }
+  userState = loadUserState(session.uid);
+  selectedDate ||= getDateInTimezone(new Date(), userState.profile?.timezone || "Asia/Taipei");
+  loginView.hidden = true;
+  appView.hidden = false;
+  if (!userState.profile) switchPage("settings");
+  render();
+}
+
+function switchPage(page) {
+  $$('[data-page-content]').forEach((element) => { element.hidden = element.dataset.pageContent !== page; });
+  $$('[data-page]').forEach((button) => button.classList.toggle("active", button.dataset.page === page));
+  const pageName = page === "settings" ? "個人設定" : "今日總覽";
+  $("#page-label").textContent = pageName;
+  if (page === "settings") fillProfileForm();
+  $("#sidebar").classList.remove("sidebar-open");
+}
+
+function render() {
+  if (!session || !userState) return;
+  renderIdentity();
+  renderProfileForm();
+  renderDashboard();
+}
+
+function renderIdentity() {
+  const name = userState.profile?.displayName || session.displayName || "日常使用者";
+  const initial = [...name][0] || "日";
+  $("#sidebar-name").textContent = name;
+  $("#avatar").textContent = initial;
+  $("#top-avatar").textContent = initial;
+  $("#settings-avatar").textContent = initial;
+  $("#settings-email").textContent = session.email;
+  const hour = Number(timeInTimezone().slice(0, 2));
+  $("#greeting").textContent = `${hour < 11 ? "早安" : hour < 17 ? "午安" : "晚安"}，${name}。`;
+}
+
+function fillProfileForm() {
+  const profile = userState?.profile;
+  $("#profile-name").value = profile?.displayName || session?.displayName || "";
+  $("#profile-timezone").value = profile?.timezone || "Asia/Taipei";
+  $("#target-calories").value = profile?.dailyTargets?.calories ?? "";
+  $("#target-protein").value = profile?.dailyTargets?.protein ?? "";
+  $("#target-carbs").value = profile?.dailyTargets?.carbs ?? "";
+  $("#target-fat").value = profile?.dailyTargets?.fat ?? "";
+}
+
+function renderProfileForm() {
+  if (document.activeElement?.form?.id !== "profile-form") fillProfileForm();
+}
+
+function renderDashboard() {
+  if (!selectedDate) selectedDate = todayInUserTimezone();
+  const isToday = selectedDate === todayInUserTimezone();
+  $("#selected-date").value = selectedDate;
+  $("#date-kicker").textContent = isToday ? "YOUR DAILY JOURNAL" : formatDateLabel(selectedDate, { year: "numeric", month: "long", day: "numeric" }).toLocaleUpperCase("zh-TW");
+  const summary = getDailySummary(userState, selectedDate);
+  const targets = userState.profile?.dailyTargets || {};
+  const calories = summary.nutrients.calories;
+  const calorieTarget = Number(targets.calories) || 0;
+  $("#calories-consumed").textContent = Math.round(calories).toLocaleString("zh-TW");
+  $("#calories-goal").textContent = calorieTarget ? `${Math.round(calorieTarget).toLocaleString("zh-TW")} kcal` : "尚未設定";
+  const remaining = getRemaining(calorieTarget, calories);
+  $("#calorie-remaining").textContent = calorieTarget ? (remaining.isOver ? `已超過 ${Math.round(remaining.value)} kcal` : `還有 ${Math.round(remaining.value)} kcal 可以享用`) : "設定目標後查看進度";
+  const percent = calorieTarget ? Math.round((calories / calorieTarget) * 100) : 0;
+  $("#calorie-percent").textContent = calorieTarget ? `${percent}%` : "—";
+  $("#calorie-track-fill").style.width = `${Math.min(percent, 100)}%`;
+  $("#calorie-track-fill").setAttribute("aria-label", calorieTarget ? `已完成 ${percent}%` : "尚未設定每日目標");
+  renderMacros(summary.nutrients, targets);
+  renderMeals(summary.meals);
+  renderWorkouts(summary.workouts);
+}
+
+function renderMacros(consumed, targets) {
+  $("#macro-list").innerHTML = NUTRIENTS.map(({ key, label, color }) => {
+    const value = Number(consumed[key]) || 0;
+    const target = Number(targets[key]) || 0;
+    const remaining = getRemaining(target, value);
+    const percent = target ? Math.round((value / target) * 100) : 0;
+    const targetCopy = target ? `${Math.round(target)} g` : "尚未設定";
+    const detail = target ? (remaining.isOver ? `已超過 ${remaining.value.toFixed(1)} g` : `還有 ${remaining.value.toFixed(1)} g`) : "設定目標後查看進度";
+    return `<div class="macro-item"><div class="macro-top"><span class="macro-label"><i class="macro-dot ${color}"></i>${label}</span><strong>${value.toFixed(1)} / ${targetCopy}</strong></div><div class="mini-track"><span style="width:${Math.min(percent, 100)}%"></span></div><span class="macro-sub">${detail}</span></div>`;
+  }).join("");
+}
+
+function renderMeals(meals) {
+  $("#meal-count").textContent = meals.length;
+  const host = $("#meal-list");
+  if (!meals.length) {
+    host.innerHTML = `<div class="empty-state"><span class="empty-icon">◌</span><strong>這一天還沒有餐點紀錄</strong><p>記下今天吃了什麼，慢慢了解自己的日常。</p><button class="text-button" data-action="add-meal">新增第一筆餐點 ↗</button></div>`;
+    return;
+  }
+  const sorted = [...meals].sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+  host.innerHTML = MEAL_TYPES.filter((type) => sorted.some((meal) => meal.mealType === type)).map((type) => {
+    const group = sorted.filter((meal) => meal.mealType === type);
+    return `<div class="meal-group"><div class="meal-group-title">${type}<span>${group.length} 份紀錄</span></div>${group.map((meal) => {
+      const total = calculateMeal(meal);
+      const labels = meal.items.map((item) => item.name).join("、");
+      const source = meal.items.some((item) => item.source === "ai") ? "AI 模擬估算 · 已確認" : meal.items.some((item) => item.source === "manual") ? "手動輸入" : "食物目錄";
+      return `<article class="meal-row"><div class="meal-symbol">${MEAL_ICONS[type] || "◌"}</div><div class="meal-copy"><div class="meal-name">${esc(labels || "未命名餐點")}</div><div class="meal-meta">${esc(meal.time || "時間未記錄")} · ${source}</div></div><div class="meal-kcal">${Math.round(total.calories)} <small>kcal</small></div><div class="meal-actions"><button data-action="edit-meal" data-id="${esc(meal.id)}" type="button" title="編輯餐點" aria-label="編輯餐點">✎</button><button data-action="delete-meal" data-id="${esc(meal.id)}" type="button" title="刪除餐點" aria-label="刪除餐點">×</button></div></article>`;
+    }).join("")}</div>`;
+  }).join("");
+}
+
+function renderWorkouts(workouts) {
+  $("#workout-count").textContent = workouts.length;
+  const host = $("#workout-list");
+  if (!workouts.length) {
+    host.innerHTML = `<div class="empty-state workout-empty"><span class="empty-icon">⌁</span><strong>今天還沒有活動紀錄</strong><p>任何一點活動，都是照顧自己的累積。</p><button class="text-button" data-action="add-workout">記錄一項活動 ↗</button></div>`;
+    return;
+  }
+  host.innerHTML = workouts.map((workout) => `<article class="workout-row"><div class="workout-symbol">${WORKOUT_ICONS[workout.activityType] || "⌁"}</div><div><div class="workout-name">${esc(workout.activityType)}</div><div class="workout-meta">${esc(workout.time || "時間未記錄")} · ${esc({ low: "輕度", medium: "中等", high: "較高" }[workout.intensity] || workout.intensity)}</div></div><div class="workout-duration">${Number(workout.durationMinutes)} 分鐘</div><div class="workout-actions"><button data-action="edit-workout" data-id="${esc(workout.id)}" type="button" title="編輯活動" aria-label="編輯活動">✎</button><button data-action="delete-workout" data-id="${esc(workout.id)}" type="button" title="刪除活動" aria-label="刪除活動">×</button></div></article>`).join("");
+}
+
+function notify(message, kind = "success") {
+  const toast = document.createElement("div");
+  toast.className = `toast ${kind === "error" ? "error" : ""}`;
+  toast.textContent = message;
+  $("#toast-region").append(toast);
+  window.setTimeout(() => toast.remove(), 3000);
+}
+
+function mealTypeOptions(selected) {
+  return MEAL_TYPES.map((type) => `<option value="${type}" ${type === selected ? "selected" : ""}>${type}</option>`).join("");
+}
+
+function openMealDialog(meal = null) {
+  mealDraft = meal ? structuredClone(meal) : {
+    id: makeId("meal"), mealType: "午餐", localDate: selectedDate || todayInUserTimezone(), time: timeInTimezone(),
+    items: [], source: "manual", confirmed: false,
+  };
+  mealTab = meal ? "search" : "photo";
+  mealSearchQuery = "";
+  currentImageFile = null;
+  if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+  currentImageUrl = null;
+  renderMealDialog();
+  if (!mealDialog.open) mealDialog.showModal();
+}
+
+function renderMealDialog() {
+  if (!mealDraft) return;
+  const isEdit = userState.meals.some((meal) => meal.id === mealDraft.id);
+  const tabs = [ ["photo", "照片辨識"], ["search", "搜尋食物"], ["manual", "手動輸入"] ];
+  let panel = "";
+  if (mealTab === "photo") {
+    panel = `<div class="photo-drop" id="photo-drop"><input id="meal-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="選擇餐點照片" />${currentImageUrl ? `<img class="image-preview" src="${currentImageUrl}" alt="所選餐點照片預覽" />` : `<span class="upload-symbol">⌁</span><strong>選一張照片，開始整理這餐</strong><span>JPG、PNG 或 WebP · 單張小於 5 MB</span>`}<button class="button button-outline button-small" data-action="choose-photo" type="button">${currentImageUrl ? "更換照片" : "選擇照片"}</button></div><p class="photo-note">照片只用於本機模擬辨識，不會上傳或保存。辨識項目是示範候選，請依實際餐點調整。</p><div id="ai-status" aria-live="polite"></div><div class="ai-action-row"><p class="muted">辨識結果不會自動加入紀錄。</p><button id="run-recognition" class="button button-dark button-small" type="button" ${currentImageFile ? "" : "disabled"}>✳ 模擬影像辨識</button></div>`;
+  } else if (mealTab === "search") {
+    panel = `<label class="search-box"><span>⌕</span><input id="food-search" type="search" value="${esc(mealSearchQuery)}" placeholder="搜尋常見食物，例如：雞蛋、地瓜" autocomplete="off" /></label><div id="food-results" class="food-results">${renderFoodResults(searchFoods(mealSearchQuery))}</div><p class="photo-note">目錄營養數值為課程展示用示範資料，正式使用前需以有來源的資料取代。</p>`;
+  } else {
+    panel = `<form id="manual-food-form"><div class="manual-grid"><label class="field"><span>食物名稱</span><input name="name" maxlength="60" required placeholder="例如：家常燉蔬菜" /></label><label class="field"><span>份量</span><div class="input-unit"><input name="amount" type="number" min="0.1" max="10000" step="0.1" value="100" required /><span>g</span></div></label><label class="field"><span>熱量</span><div class="input-unit"><input name="calories" type="number" min="0" max="10000" step="0.1" value="0" required /><span>kcal</span></div></label><label class="field"><span>蛋白質</span><div class="input-unit"><input name="protein" type="number" min="0" max="1000" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>碳水化合物</span><div class="input-unit"><input name="carbs" type="number" min="0" max="1500" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>脂肪</span><div class="input-unit"><input name="fat" type="number" min="0" max="500" step="0.1" value="0" required /><span>g</span></div></label></div><div class="form-actions"><button class="button button-outline button-small" type="submit">加入手動食物 <span>＋</span></button><span class="muted">營養值以這份份量計算</span></div></form>`;
+  }
+  mealDialogContent.innerHTML = `<div class="dialog-title-row"><div><span class="eyebrow">${isEdit ? "EDIT YOUR MEAL" : "ADD A MEAL"}</span><h2 id="meal-dialog-title">${isEdit ? "編輯餐點" : "記下一餐"}</h2><p>先整理餐點內容，確認後才會加入每日紀錄。</p></div><span class="demo-service-tag">前端模擬服務</span></div><div class="meal-meta-form"><label class="field compact"><span>餐別</span><select id="draft-meal-type">${mealTypeOptions(mealDraft.mealType)}</select></label><label class="field compact"><span>用餐日期</span><input id="draft-meal-date" type="date" value="${esc(mealDraft.localDate)}" required /></label><label class="field compact"><span>時間</span><input id="draft-meal-time" type="time" value="${esc(mealDraft.time)}" required /></label></div><div class="meal-tabs" role="tablist" aria-label="新增食物方式">${tabs.map(([key, label]) => `<button class="meal-tab ${mealTab === key ? "active" : ""}" role="tab" aria-selected="${mealTab === key}" data-meal-tab="${key}" type="button">${label}</button>`).join("")}</div><div class="meal-tab-panel">${panel}</div><section class="draft-section"><div class="draft-header"><strong>這餐的食物 <span class="count-badge">${mealDraft.items.length}</span></strong><span>修改份量會同步更新營養值</span></div><div class="draft-list">${renderDraftRows()}</div>${mealDraft.items.length ? `<div class="draft-totals"><span>熱量 <strong>${Math.round(calculateMeal(mealDraft).calories)} kcal</strong></span><span>蛋白質 <strong>${calculateMeal(mealDraft).protein.toFixed(1)} g</strong></span><span>碳水 <strong>${calculateMeal(mealDraft).carbs.toFixed(1)} g</strong></span><span>脂肪 <strong>${calculateMeal(mealDraft).fat.toFixed(1)} g</strong></span></div>` : ""}</section><div class="dialog-actions"><button class="button button-quiet button-small" data-action="cancel-meal" type="button">取消</button><div class="dialog-actions-right">${isEdit ? `<button class="button button-danger button-small" data-action="delete-meal-from-dialog" type="button">刪除餐點</button>` : ""}<button class="button button-dark button-small" data-action="save-meal" type="button" ${mealDraft.items.length ? "" : "disabled"}>${isEdit ? "儲存變更" : "確認並加入"} <span>↗</span></button></div></div>`;
+}
+
+function renderFoodResults(foods) {
+  if (!foods.length) return `<div class="draft-empty">找不到相符項目。你可以改用手動輸入。</div>`;
+  return foods.map((food) => `<button class="food-result" data-action="add-catalog-food" data-food-id="${esc(food.id)}" type="button"><span><strong>${esc(food.name)}</strong><small>${esc(food.category)} · 每 ${food.baseAmount} ${esc(food.unit)} · 示範營養資料</small></span><span class="food-energy">${food.calories} kcal</span></button>`).join("");
+}
+
+function renderDraftRows() {
+  if (!mealDraft.items.length) return `<div class="draft-empty">尚未加入食物。可搜尋目錄、手動輸入，或使用照片辨識模擬。</div>`;
+  return mealDraft.items.map((item, index) => {
+    const linkedFood = getFoodById(item.foodId);
+    const totals = calculateItem(item);
+    return `<article class="draft-row ${linkedFood ? "" : "draft-row-custom"}" data-draft-index="${index}"><label><span>食物名稱</span><input data-item-name value="${esc(item.name)}" maxlength="60" aria-label="食物名稱" /></label><label><span>份量（${esc(item.unit)}）</span><input data-item-amount type="number" min="0.1" max="10000" step="0.1" value="${Number(item.amount)}" aria-label="食物份量" /></label><label class="draft-food-select-wrap"><span>營養來源</span><select data-item-food aria-label="選擇食物營養資料"><option value="">手動</option>${FOOD_CATALOG.map((food) => `<option value="${esc(food.id)}" ${item.foodId === food.id ? "selected" : ""}>${esc(food.name)}</option>`).join("")}</select></label><div class="draft-kcal">${Math.round(totals.calories)} kcal</div><button class="remove-draft" data-action="remove-draft-item" data-index="${index}" type="button" aria-label="移除此食物">×</button>${!linkedFood ? `<div class="custom-nutrients"><label>熱量 <input data-item-nutrient="calories" type="number" min="0" step="0.1" value="${Number(item.nutrientsPerBase.calories).toFixed(1)}" /></label><label>蛋白質 <input data-item-nutrient="protein" type="number" min="0" step="0.1" value="${Number(item.nutrientsPerBase.protein).toFixed(1)}" /></label><label>碳水 <input data-item-nutrient="carbs" type="number" min="0" step="0.1" value="${Number(item.nutrientsPerBase.carbs).toFixed(1)}" /></label><label>脂肪 <input data-item-nutrient="fat" type="number" min="0" step="0.1" value="${Number(item.nutrientsPerBase.fat).toFixed(1)}" /></label></div>` : ""}</article>`;
+  }).join("");
+}
+
+function addCatalogFood(foodId, source = "search") {
+  const food = getFoodById(foodId);
+  if (!food) return;
+  mealDraft.items.push(makeCatalogItem(food, food.baseAmount, source));
+  if (source === "search") mealDraft.source = "search";
+  renderMealDialog();
+}
+
+function syncDraftFromDialog() {
+  if (!mealDraft) return false;
+  mealDraft.mealType = $("#draft-meal-type")?.value || mealDraft.mealType;
+  mealDraft.localDate = $("#draft-meal-date")?.value || mealDraft.localDate;
+  mealDraft.time = $("#draft-meal-time")?.value || mealDraft.time;
+  for (const row of $$(".draft-row", mealDialogContent)) {
+    const index = Number(row.dataset.draftIndex);
+    const item = mealDraft.items[index];
+    if (!item) continue;
+    item.name = $("[data-item-name]", row).value.trim();
+    item.amount = Number($("[data-item-amount]", row).value);
+    if (!item.name || !(item.amount > 0)) return false;
+    for (const input of $$('[data-item-nutrient]', row)) item.nutrientsPerBase[input.dataset.itemNutrient] = Number(input.value) || 0;
+  }
+  return Boolean(mealDraft.localDate && mealDraft.time);
+}
+
+function saveCurrentMeal() {
+  if (!syncDraftFromDialog()) {
+    notify("請填寫有效的食物名稱、份量、日期與時間。", "error");
+    return;
+  }
+  if (!mealDraft.items.length) {
+    notify("請先新增至少一項食物。", "error");
+    return;
+  }
+  mealDraft.items = mealDraft.items.map((item) => ({ ...item, name: item.name.trim(), amount: Number(item.amount) }));
+  mealDraft.source = mealDraft.items.some((item) => item.source === "ai") ? "ai" : mealDraft.items.some((item) => item.source === "manual") ? "manual" : "search";
+  mealDraft.eatenAt = `${mealDraft.localDate}T${mealDraft.time}:00`;
+  saveMeal(session.uid, mealDraft);
+  userState = loadUserState(session.uid);
+  selectedDate = mealDraft.localDate;
+  closeMealDialog();
+  render();
+  notify("餐點已加入這一天的紀錄。");
+}
+
+function closeMealDialog() {
+  if (mealDialog.open) mealDialog.close();
+  if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+  currentImageUrl = null;
+  currentImageFile = null;
+  mealDraft = null;
+  mealSearchQuery = "";
+}
+
+function setMealTab(tab) {
+  if (!syncDraftFromDialog()) return notify("請先修正名稱或份量欄位。", "error");
+  mealTab = tab;
+  renderMealDialog();
+}
+
+async function runMockRecognition(button) {
+  if (!currentImageFile || !syncDraftFromDialog()) return notify("請先選擇照片並確認餐點時間。", "error");
+  const status = $("#ai-status");
+  button.disabled = true;
+  status.innerHTML = `<div class="ai-loading"><i class="spinner"></i><span>正在整理照片中的餐點候選…</span></div>`;
+  try {
+    const preparedImage = await compressImage(currentImageFile);
+    const result = await recognizeMealImage(preparedImage);
+    mealDraft.items = result.items;
+    mealDraft.source = "ai";
+    renderMealDialog();
+    $("#ai-status").innerHTML = `<p class="photo-note">${esc(result.note)}</p>`;
+  } catch (error) {
+    status.innerHTML = `<p class="form-error">${esc(error.message || "模擬辨識失敗")} 你仍可搜尋或手動輸入。</p>`;
+    button.disabled = false;
+  }
+}
+
+function openWorkoutDialog(workout = null) {
+  const editing = Boolean(workout);
+  const record = workout || { id: makeId("workout"), activityType: "戶外健走", localDate: selectedDate || todayInUserTimezone(), time: timeInTimezone(), durationMinutes: "", intensity: "medium", note: "" };
+  workoutDialogContent.innerHTML = `<span class="eyebrow">${editing ? "EDIT ACTIVITY" : "A MOMENT OF MOVEMENT"}</span><h2 class="workout-dialog-title" id="workout-dialog-title">${editing ? "編輯活動紀錄" : "記錄一項活動"}</h2><p class="workout-subtitle">記下活動本身，不計算運動消耗熱量。</p><form id="workout-form" class="workout-form" data-id="${esc(record.id)}"><label class="field"><span>活動類型</span><select name="activityType" required>${WORKOUT_TYPES.map((type) => `<option value="${type}" ${record.activityType === type ? "selected" : ""}>${type}</option>`).join("")}</select></label><label class="field"><span>日期</span><input name="localDate" type="date" value="${esc(record.localDate)}" required /></label><label class="field"><span>開始時間</span><input name="time" type="time" value="${esc(record.time || "")}" required /></label><label class="field"><span>持續時間</span><div class="input-unit"><input name="durationMinutes" type="number" min="1" max="1440" step="1" value="${esc(record.durationMinutes)}" required placeholder="例如 30" /><span>分鐘</span></div></label><label class="field"><span>活動強度</span><select name="intensity" required><option value="low" ${record.intensity === "low" ? "selected" : ""}>輕度</option><option value="medium" ${record.intensity === "medium" ? "selected" : ""}>中等</option><option value="high" ${record.intensity === "high" ? "selected" : ""}>較高</option></select></label><label class="field"><span>備註（選填）</span><input name="note" maxlength="120" value="${esc(record.note || "")}" placeholder="例如：河濱步道" /></label><div class="workout-form-actions"><button class="button button-dark button-small" type="submit">${editing ? "儲存變更" : "儲存活動"} ↗</button></div></form>`;
+  if (!workoutDialog.open) workoutDialog.showModal();
+}
+
+function askConfirm({ title, copy, confirmText = "確認刪除", danger = true, action }) {
+  pendingConfirm = action;
+  confirmDialogContent.innerHTML = `<h2 class="confirm-title">${esc(title)}</h2><p class="confirm-copy">${esc(copy)}</p><div class="confirm-actions"><button class="button button-outline button-small" data-action="cancel-confirm" type="button">取消</button><button class="button ${danger ? "button-danger" : "button-dark"} button-small" data-action="accept-confirm" type="button">${esc(confirmText)}</button></div>`;
+  if (!confirmDialog.open) confirmDialog.showModal();
+}
+
+function deleteMealById(mealId) {
+  const meal = userState.meals.find((item) => item.id === mealId);
+  if (!meal) return;
+  askConfirm({ title: "刪除這筆餐點？", copy: "刪除後會從這一天的營養統計中移除。", action: () => {
+    deleteMeal(session.uid, mealId);
+    userState = loadUserState(session.uid);
+    render();
+    notify("餐點紀錄已刪除。");
+  } });
+}
+
+function deleteWorkoutById(workoutId) {
+  askConfirm({ title: "刪除這項活動？", copy: "這項活動會從所屬日期的活動紀錄中移除。", action: () => {
+    deleteWorkout(session.uid, workoutId);
+    userState = loadUserState(session.uid);
+    render();
+    notify("活動紀錄已刪除。");
+  } });
+}
+
+function handleClick(event) {
+  const target = event.target.closest("button");
+  if (!target) return;
+  if (target.matches("[data-page]")) return switchPage(target.dataset.page);
+  if (target.matches("[data-go-settings], #top-avatar")) return switchPage("settings");
+  if (target.id === "demo-login") {
+    session = signInDemo();
+    userState = loadUserState(session.uid);
+    selectedDate = getDateInTimezone(new Date(), userState.profile?.timezone || "Asia/Taipei");
+    setScreen();
+    if (!userState.profile) notify("先設定你的每日參考目標，就能開始記錄。");
+    return;
+  }
+  if (target.id === "sign-out" || target.id === "settings-sign-out") {
+    signOutDemo(); session = null; userState = null; setScreen(); return;
+  }
+  if (target.id === "add-meal" || target.dataset.action === "add-meal") return openMealDialog();
+  if (target.id === "add-workout" || target.dataset.action === "add-workout") return openWorkoutDialog();
+  if (target.id === "prev-day" || target.id === "next-day") {
+    selectedDate = shiftLocalDate(selectedDate, target.id === "prev-day" ? -1 : 1);
+    return renderDashboard();
+  }
+  if (target.id === "mobile-menu") {
+    $("#sidebar").classList.toggle("sidebar-open");
+    return;
+  }
+  if (target.matches("[data-meal-tab]")) return setMealTab(target.dataset.mealTab);
+  if (target.dataset.action === "choose-photo") return $("#meal-photo")?.click();
+  if (target.id === "run-recognition") return runMockRecognition(target);
+  if (target.dataset.action === "add-catalog-food") {
+    const valid = syncDraftFromDialog();
+    if (!valid) return notify("請先修正餐點日期與時間。", "error");
+    return addCatalogFood(target.dataset.foodId, "search");
+  }
+  if (target.dataset.action === "remove-draft-item") {
+    syncDraftFromDialog();
+    mealDraft.items.splice(Number(target.dataset.index), 1);
+    return renderMealDialog();
+  }
+  if (target.dataset.action === "save-meal") return saveCurrentMeal();
+  if (target.dataset.action === "cancel-meal") return closeMealDialog();
+  if (target.dataset.action === "edit-meal") {
+    const meal = userState.meals.find((item) => item.id === target.dataset.id);
+    if (meal) openMealDialog(meal);
+    return;
+  }
+  if (target.dataset.action === "delete-meal") return deleteMealById(target.dataset.id);
+  if (target.dataset.action === "delete-meal-from-dialog") {
+    const id = mealDraft.id;
+    closeMealDialog();
+    return deleteMealById(id);
+  }
+  if (target.dataset.action === "edit-workout") {
+    const workout = userState.workouts.find((item) => item.id === target.dataset.id);
+    if (workout) openWorkoutDialog(workout);
+    return;
+  }
+  if (target.dataset.action === "delete-workout") return deleteWorkoutById(target.dataset.id);
+  if (target.dataset.action === "cancel-confirm") { pendingConfirm = null; return confirmDialog.close(); }
+  if (target.dataset.action === "accept-confirm") {
+    const action = pendingConfirm; pendingConfirm = null; confirmDialog.close(); action?.(); return;
+  }
+  if (target.id === "clear-demo-data") {
+    return askConfirm({ title: "清除此瀏覽器的展示資料？", copy: "這會移除目前瀏覽器內的目標、餐點及活動紀錄。此操作無法復原。", confirmText: "清除資料", action: () => { clearDemoData(); session = null; userState = null; selectedDate = null; setScreen(); notify("展示資料已清除。"); } });
+  }
+}
+
+function handleChange(event) {
+  if (event.target.id === "selected-date") {
+    selectedDate = event.target.value || todayInUserTimezone();
+    return renderDashboard();
+  }
+  if (event.target.id === "meal-photo") {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    currentImageFile = file;
+    if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+    currentImageUrl = URL.createObjectURL(file);
+    renderMealDialog();
+    return;
+  }
+  if (event.target.matches("[data-item-food]")) {
+    const row = event.target.closest(".draft-row");
+    const item = mealDraft.items[Number(row.dataset.draftIndex)];
+    const food = getFoodById(event.target.value);
+    if (food) {
+      const amount = Number($("[data-item-amount]", row).value) || food.baseAmount;
+      const next = makeCatalogItem(food, amount, item.source === "ai" ? "ai" : "search");
+      next.id = item.id;
+      next.amount = amount;
+      mealDraft.items[Number(row.dataset.draftIndex)] = next;
+    } else {
+      const existingTotals = calculateItem(item);
+      const amount = Number($("[data-item-amount]", row).value) || 100;
+      mealDraft.items[Number(row.dataset.draftIndex)] = { ...item, foodId: null, source: "manual", baseAmount: amount, amount, unit: "g", nutrientsPerBase: existingTotals, aiEstimate: null };
+    }
+    return renderMealDialog();
+  }
+}
+
+function handleInput(event) {
+  if (event.target.id === "food-search") {
+    mealSearchQuery = event.target.value;
+    const results = $("#food-results");
+    if (results) results.innerHTML = renderFoodResults(searchFoods(event.target.value));
+    return;
+  }
+  if (event.target.matches("[data-item-amount], [data-item-name], [data-item-nutrient]")) {
+    const row = event.target.closest(".draft-row");
+    if (!row) return;
+    const item = mealDraft.items[Number(row.dataset.draftIndex)];
+    if (event.target.matches("[data-item-amount]")) item.amount = Number(event.target.value) || 0;
+    if (event.target.matches("[data-item-name]")) item.name = event.target.value;
+    if (event.target.matches("[data-item-nutrient]")) item.nutrientsPerBase[event.target.dataset.itemNutrient] = Number(event.target.value) || 0;
+    const kcal = $(".draft-kcal", row);
+    if (kcal) kcal.textContent = `${Math.round(calculateItem(item).calories)} kcal`;
+    const totals = calculateMeal(mealDraft);
+    const totalContainer = $(".draft-totals", mealDialogContent);
+    if (totalContainer) totalContainer.innerHTML = `<span>熱量 <strong>${Math.round(totals.calories)} kcal</strong></span><span>蛋白質 <strong>${totals.protein.toFixed(1)} g</strong></span><span>碳水 <strong>${totals.carbs.toFixed(1)} g</strong></span><span>脂肪 <strong>${totals.fat.toFixed(1)} g</strong></span>`;
+    return;
+  }
+}
+
+function handleSubmit(event) {
+  event.preventDefault();
+  const form = event.target;
+  if (form.id === "profile-form") {
+    const data = new FormData(form);
+    const dailyTargets = Object.fromEntries(["calories", "protein", "carbs", "fat"].map((key) => [key, Number(data.get(key))]));
+    if (Object.values(dailyTargets).some((value) => !Number.isFinite(value) || value <= 0)) return notify("請填入大於 0 的有效目標。", "error");
+    const limits = { calories: 10000, protein: 1000, carbs: 1500, fat: 500 };
+    if (Object.entries(dailyTargets).some(([key, value]) => value > limits[key])) return notify("有目標超過欄位允許上限，請檢查數值。", "error");
+    const wasNew = !userState.profile;
+    saveProfile(session.uid, { displayName: String(data.get("displayName")).trim(), timezone: String(data.get("timezone")), dailyTargets });
+    userState = loadUserState(session.uid);
+    selectedDate = getDateInTimezone(new Date(), activeTimezone());
+    render();
+    notify(wasNew ? "設定完成，開始記錄你的日常吧。" : "個人設定已更新。");
+    return switchPage("today");
+  }
+  if (form.id === "manual-food-form") {
+    const data = new FormData(form);
+    const amount = Number(data.get("amount"));
+    if (!(amount > 0)) return notify("份量需大於 0。", "error");
+    const nutrientsPerBase = Object.fromEntries(["calories", "protein", "carbs", "fat"].map((key) => [key, Number(data.get(key)) || 0]));
+    mealDraft.items.push({ id: makeId("food"), foodId: null, name: String(data.get("name")).trim(), amount, unit: "g", baseAmount: amount, nutrientsPerBase, source: "manual", aiEstimate: null });
+    mealDraft.source = "manual";
+    mealTab = "search";
+    renderMealDialog();
+    return notify("已加入手動食物，請檢查餐點內容。");
+  }
+  if (form.id === "workout-form") {
+    const data = new FormData(form);
+    const durationMinutes = Number(data.get("durationMinutes"));
+    if (!(durationMinutes > 0) || durationMinutes > 1440) return notify("活動時間需介於 1 至 1440 分鐘。", "error");
+    const workout = { id: form.dataset.id, activityType: String(data.get("activityType")), localDate: String(data.get("localDate")), time: String(data.get("time")), durationMinutes, intensity: String(data.get("intensity")), note: String(data.get("note") || "").trim() };
+    saveWorkout(session.uid, workout);
+    userState = loadUserState(session.uid);
+    selectedDate = workout.localDate;
+    workoutDialog.close();
+    render();
+    notify("活動紀錄已儲存。");
+  }
+}
+
+document.addEventListener("click", handleClick);
+document.addEventListener("change", handleChange);
+document.addEventListener("input", handleInput);
+document.addEventListener("submit", handleSubmit);
+mealDialog.addEventListener("close", () => {
+  if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+  currentImageUrl = null; currentImageFile = null; mealDraft = null;
+});
+mealDialog.addEventListener("dragover", (event) => { if (event.target.closest("#photo-drop")) { event.preventDefault(); $("#photo-drop")?.classList.add("dragover"); } });
+mealDialog.addEventListener("dragleave", (event) => { if (event.target.closest("#photo-drop")) $("#photo-drop")?.classList.remove("dragover"); });
+mealDialog.addEventListener("drop", (event) => {
+  if (!event.target.closest("#photo-drop")) return;
+  event.preventDefault();
+  const file = event.dataTransfer.files?.[0];
+  if (!file) return;
+  currentImageFile = file;
+  if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+  currentImageUrl = URL.createObjectURL(file);
+  renderMealDialog();
+});
+$("#profile-form").addEventListener("input", () => { $("#profile-saved").textContent = "尚未儲存變更"; });
+$("#profile-form").addEventListener("submit", () => { $("#profile-saved").textContent = "已儲存"; });
+
+setScreen();

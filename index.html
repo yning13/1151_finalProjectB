@@ -1,47 +1,126 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f4f6f0">
-  <title>食衡｜產品介面模擬</title>
-  <style>
-    :root{color-scheme:light;--ink:#19372f;--muted:#718079;--green:#286653;--line:#e5ebe4;--paper:#fbfcf9;--mint:#e6f1e8}
-    *{box-sizing:border-box}body{margin:0;background:#f3f5ef;color:var(--ink);font-family:Inter,"Noto Sans TC","Microsoft JhengHei",sans-serif}
-    .wrap{max-width:1340px;margin:0 auto;padding:44px 36px 56px}.eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#58806c;font-weight:700}
-    h1{font-size:34px;letter-spacing:-.04em;margin:10px 0 8px;font-weight:750}.intro{margin:0;color:var(--muted);font-size:14px;line-height:1.8}.rule{height:1px;background:var(--line);margin:26px 0 24px}
-    .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;align-items:start}.card{padding:13px 13px 18px;border:1px solid #e7ece5;border-radius:24px;background:var(--paper);box-shadow:0 14px 34px #17382f0c}
-    .top{display:flex;justify-content:space-between;align-items:center;padding:5px 4px 12px}.step{font-size:10px;color:#688174;font-weight:700;letter-spacing:.13em}.open{font-size:11px;text-decoration:none;color:var(--green);font-weight:700}
-    .screen{display:block;width:100%;height:auto;border-radius:17px;background:#f6f7f3;box-shadow:0 2px 8px #102a2012}.caption{padding:15px 4px 0}.caption h2{font-size:15px;margin:0 0 5px;font-weight:750}.caption p{font-size:11px;line-height:1.7;color:var(--muted);margin:0}
-    footer{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-top:24px;padding-top:16px;border-top:1px solid var(--line);font-size:10px;color:#7b8881}.brand{display:flex;align-items:center;gap:8px;font-weight:700;color:#486a58}.leaf{width:20px;height:20px;border-radius:8px;background:var(--mint);display:grid;place-items:center;color:var(--green);font-size:12px}
-    @media(max-width:900px){.wrap{padding:30px 22px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-    @media(max-width:600px){.wrap{padding:25px 16px}.grid{grid-template-columns:1fr;gap:14px}h1{font-size:28px}.card{max-width:420px;width:100%;margin:0 auto}.intro{font-size:13px}footer{align-items:flex-start;flex-direction:column}}
-  </style>
-</head>
-<body>
-  <main class="wrap">
-    <div class="eyebrow">AI nutrition &amp; movement · product concept</div>
-    <h1>食衡，讓日常管理更輕鬆。</h1>
-    <p class="intro">依據系統規劃中的三項核心任務，設計一套可持續使用的飲食與運動管理體驗。<br>從每日攝取總覽，到 AI 餐點辨識確認，再到活動紀錄與每週回顧。</p>
-    <div class="rule"></div>
-    <section class="grid" aria-label="食衡產品介面模擬畫面">
-      <article class="card">
-        <div class="top"><span class="step">01 · TODAY</span><a class="open" href="01-today-overview.svg">開啟原尺寸 ↗</a></div>
-        <img class="screen" src="01-today-overview.svg" alt="食衡每日飲食與營養攝取總覽介面">
-        <div class="caption"><h2>今日總覽</h2><p>熱量與三大營養素目標、餐點摘要、運動紀錄和拍照入口集中在同一頁。</p></div>
-      </article>
-      <article class="card">
-        <div class="top"><span class="step">02 · MEAL SCAN</span><a class="open" href="02-ai-meal-review.svg">開啟原尺寸 ↗</a></div>
-        <img class="screen" src="02-ai-meal-review.svg" alt="AI 餐點辨識與份量調整確認介面">
-        <div class="caption"><h2>AI 餐點辨識</h2><p>拍照後檢視辨識食材、估算份量與營養；使用者可以先調整，再確認加入紀錄。</p></div>
-      </article>
-      <article class="card">
-        <div class="top"><span class="step">03 · ACTIVITY</span><a class="open" href="03-activity-log.svg">開啟原尺寸 ↗</a></div>
-        <img class="screen" src="03-activity-log.svg" alt="運動紀錄與每週活動摘要介面">
-        <div class="caption"><h2>運動與活動</h2><p>快速補登運動種類、時間與強度，同時查看每日活動消耗和每週完成情況。</p></div>
-      </article>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f4ee" />
+    <meta name="description" content="以簡單、可修正的方式記錄飲食與運動。" />
+    <title>日常養成｜飲食與運動紀錄</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./src/app.js"></script>
+  </head>
+  <body>
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <section id="login-view" class="login-shell" aria-labelledby="login-title" hidden>
+      <div class="login-art" aria-hidden="true">
+        <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+        <div class="art-sun"></div>
+        <div class="art-copy"><span class="eyebrow light">A LITTLE BETTER, EVERY DAY</span><p>把每一餐，<br />過成更好的日常。</p><span>不用追求完美，只要更了解自己。</span></div>
+        <div class="art-stamp">Nº 01<br /><small>YOUR DAILY<br />RITUAL</small></div>
+      </div>
+      <div class="login-panel">
+        <div class="brand brand-login"><span class="brand-mark">日</span><span>日常養成</span></div>
+        <div class="login-content">
+          <span class="eyebrow">WELCOME TO YOUR WELLNESS JOURNAL</span>
+          <h1 id="login-title">讓照顧自己，<br />成為日常。</h1>
+          <p class="muted">記錄飲食與活動，慢慢找到適合自己的節奏。</p>
+          <button id="demo-login" class="button button-dark button-wide" type="button">
+            <span class="google-g" aria-hidden="true">G</span> 使用 Google 登入
+            <span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+          <p class="demo-note"><span class="status-dot"></span> 課程展示模式：使用模擬帳號，不會連線至 Google</p>
+          <p class="privacy-note">登入後，你的紀錄只會儲存在此瀏覽器。照片辨識流程使用本機模擬服務。</p>
+        </div>
+        <span class="login-footer">A calmer way to care for yourself.</span>
+      </div>
     </section>
-    <footer><span class="brand"><span class="leaf">↗</span>食衡 · EAT WELL, MOVE WELL</span><span>畫面示意資料僅供介面展示；餐點熱量與份量皆為估算值。</span></footer>
-  </main>
-</body>
+
+    <div id="app-view" class="app-shell" hidden>
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#today" aria-label="日常養成首頁"><span class="brand-mark">日</span><span>日常養成</span></a>
+        <div class="sidebar-caption">我的日常</div>
+        <nav class="main-nav" aria-label="主要導覽">
+          <button class="nav-link active" data-page="today" type="button"><span class="nav-icon">◷</span> 今日總覽</button>
+          <button class="nav-link" data-page="settings" type="button"><span class="nav-icon">◎</span> 個人設定</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="side-note"><span class="note-spark">✳</span><p>照顧自己的方式，<br />不必和任何人一樣。</p></div>
+          <div class="profile-mini"><div id="avatar" class="avatar">日</div><div class="profile-mini-copy"><strong id="sidebar-name">日常使用者</strong><span>個人空間</span></div><button class="icon-button" id="sign-out" type="button" title="登出" aria-label="登出">↗</button></div>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <button id="mobile-menu" class="icon-button mobile-menu" type="button" aria-label="開啟導覽">☰</button>
+          <div class="breadcrumb"><span>日常紀錄</span><span class="crumb-separator">/</span><strong id="page-label">今日總覽</strong></div>
+          <div class="topbar-right"><span class="demo-chip"><span></span> 模擬資料模式</span><button id="top-avatar" class="avatar avatar-small" type="button" aria-label="前往個人設定">日</button></div>
+        </header>
+
+        <section id="today-page" class="page-content" data-page-content="today">
+          <div class="welcome-row">
+            <div><span class="eyebrow" id="date-kicker">YOUR DAILY JOURNAL</span><h1 id="greeting">早安，今天也好好照顧自己。</h1><p class="muted">不用追求完美，先記下今天的每一步。</p></div>
+            <div class="date-picker-wrap"><button class="icon-button date-step" id="prev-day" type="button" aria-label="前一天">‹</button><label class="date-picker"><span>◷</span><input id="selected-date" type="date" aria-label="選擇日期" /></label><button class="icon-button date-step" id="next-day" type="button" aria-label="後一天">›</button></div>
+          </div>
+
+          <div class="dashboard-grid">
+            <section class="card nutrition-card" aria-labelledby="nutrition-title">
+              <div class="section-heading"><div><span class="eyebrow">A GENTLE CHECK-IN</span><h2 id="nutrition-title">今日營養</h2></div><button class="text-button" data-go-settings type="button">編輯目標 <span>↗</span></button></div>
+              <div class="calorie-summary"><div><span class="metric-label">已攝取熱量</span><div class="calorie-value"><strong id="calories-consumed">0</strong><span>kcal</span></div></div><div class="calorie-goal"><span>每日目標</span><strong id="calories-goal">尚未設定</strong></div></div>
+              <div class="calorie-track"><span id="calorie-track-fill"></span></div>
+              <div class="calorie-foot"><span id="calorie-remaining">設定目標後查看進度</span><span id="calorie-percent">—</span></div>
+              <div class="macro-list" id="macro-list"></div>
+            </section>
+
+            <section class="card reflection-card">
+              <div class="reflection-mark">✳</div><span class="eyebrow light">A NOTE TO YOURSELF</span>
+              <p>好的習慣，<br />是一次又一次，<br /><em>溫柔地回到自己。</em></p>
+              <span class="reflection-footer">今天的你，已經做得很好。</span>
+              <div class="reflection-lines" aria-hidden="true"></div>
+            </section>
+
+            <section class="card meal-section">
+              <div class="section-heading"><div><span class="eyebrow">WHAT NOURISHED YOU</span><h2>今日餐點 <span id="meal-count" class="count-badge">0</span></h2></div><button id="add-meal" class="button button-outline" type="button"><span>＋</span> 新增餐點</button></div>
+              <div id="meal-list" class="meal-list"></div>
+            </section>
+
+            <section class="card movement-section">
+              <div class="section-heading"><div><span class="eyebrow">MOVE AT YOUR OWN PACE</span><h2>今日活動 <span id="workout-count" class="count-badge">0</span></h2></div><button id="add-workout" class="button button-outline" type="button"><span>＋</span> 記錄活動</button></div>
+              <div id="workout-list" class="workout-list"></div>
+              <div class="movement-footer"><span>運動紀錄與飲食攝取分開呈現</span><span class="movement-flower">✳</span></div>
+            </section>
+          </div>
+          <footer class="page-footer"><span>每一份紀錄，都是了解自己的開始。</span><span>日常養成 <b>·</b> 課程展示版</span></footer>
+        </section>
+
+        <section id="settings-page" class="page-content settings-page" data-page-content="settings" hidden>
+          <div class="settings-intro"><span class="eyebrow">YOUR PERSONAL SPACE</span><h1>個人設定</h1><p class="muted">依照你自己的生活，設定每日參考目標。</p></div>
+          <div class="settings-layout">
+            <section class="card settings-card"><div class="section-heading"><div><span class="eyebrow">YOUR PROFILE</span><h2>基本資料</h2></div><span class="settings-icon">◉</span></div>
+              <form id="profile-form" class="form-grid">
+                <label class="field field-full"><span>顯示名稱</span><input name="displayName" id="profile-name" maxlength="32" required placeholder="例如：小日" /></label>
+                <label class="field field-full"><span>時區</span><select name="timezone" id="profile-timezone"><option value="Asia/Taipei">台北（Asia/Taipei）</option><option value="Asia/Tokyo">東京（Asia/Tokyo）</option><option value="America/Los_Angeles">洛杉磯（America/Los_Angeles）</option><option value="UTC">UTC</option></select><small>日期紀錄依此時區歸日。</small></label>
+                <div class="field-divider field-full"><span>每日營養目標</span><small>目標由你自行設定，本系統不會自動推算。</small></div>
+                <label class="field"><span>熱量目標</span><div class="input-unit"><input name="calories" id="target-calories" type="number" min="1" max="10000" step="1" required placeholder="例如 2000" /><span>kcal</span></div></label>
+                <label class="field"><span>蛋白質</span><div class="input-unit"><input name="protein" id="target-protein" type="number" min="1" max="1000" step="0.1" required placeholder="例如 100" /><span>g</span></div></label>
+                <label class="field"><span>碳水化合物</span><div class="input-unit"><input name="carbs" id="target-carbs" type="number" min="1" max="1500" step="0.1" required placeholder="例如 220" /><span>g</span></div></label>
+                <label class="field"><span>脂肪</span><div class="input-unit"><input name="fat" id="target-fat" type="number" min="1" max="500" step="0.1" required placeholder="例如 65" /><span>g</span></div></label>
+                <div class="field-full form-actions"><button class="button button-dark" type="submit">儲存設定 <span>↗</span></button><span id="profile-saved" class="saved-label" aria-live="polite"></span></div>
+              </form>
+            </section>
+            <aside class="settings-aside">
+              <section class="card privacy-card"><span class="eyebrow">YOUR DATA, YOUR CHOICE</span><h3>資料與隱私</h3><p>目前為課程展示版。個人檔案、餐點與活動只儲存在此瀏覽器的本機儲存空間。</p><div class="privacy-divider"></div><p>照片辨識使用模擬服務，圖片不會上傳，也不會永久保存。</p><span class="privacy-shield">◈</span></section>
+              <section class="card account-card"><div class="account-avatar" id="settings-avatar">日</div><div><span class="eyebrow">DEMO ACCOUNT</span><strong id="settings-email">demo@example.test</strong><button id="settings-sign-out" class="text-button" type="button">登出此帳號 ↗</button></div></section>
+              <button id="clear-demo-data" class="button button-danger-quiet" type="button">清除此瀏覽器的展示資料</button>
+            </aside>
+          </div>
+          <footer class="page-footer"><span>目標是參考值，不是評價。</span><span>日常養成 <b>·</b> 課程展示版</span></footer>
+        </section>
+      </main>
+      <nav class="mobile-nav" aria-label="手機導覽"><button class="active" data-page="today" type="button"><span>◷</span>今日</button><button data-page="settings" type="button"><span>◎</span>設定</button></nav>
+    </div>
+
+    <dialog id="meal-dialog" class="app-dialog meal-dialog" aria-labelledby="meal-dialog-title"><form method="dialog" class="dialog-dismiss"><button class="icon-button" aria-label="關閉">×</button></form><div id="meal-dialog-content"></div></dialog>
+    <dialog id="workout-dialog" class="app-dialog compact-dialog" aria-labelledby="workout-dialog-title"><form method="dialog" class="dialog-dismiss"><button class="icon-button" aria-label="關閉">×</button></form><div id="workout-dialog-content"></div></dialog>
+    <dialog id="confirm-dialog" class="app-dialog confirm-dialog"><div id="confirm-dialog-content"></div></dialog>
+  </body>
 </html>
