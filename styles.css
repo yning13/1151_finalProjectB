@@ -26,3 +26,41 @@
   .settings-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .privacy-card { grid-row: auto; }
 }
+
+/* Keep narrow-screen navigation aligned with the visible bottom navigation. */
+@media (max-width: 600px) {
+  .mobile-menu { display: none; }
+  .field,
+  .field small,
+  .photo-note,
+  .demo-note,
+  .privacy-note,
+  .privacy-card p,
+  .form-error,
+  .demo-chip,
+  .page-footer,
+  .mobile-nav button,
+  .dialog-actions .muted { font-size: 11px; }
+}
+
+/* Tablet navigation is icon-only, so reveal its label on hover and keyboard focus. */
+@media (min-width: 601px) and (max-width: 780px) {
+  .sidebar .nav-link { position: relative; }
+  .sidebar .nav-link[title]:hover::after,
+  .sidebar .nav-link[title]:focus-visible::after {
+    content: attr(title);
+    position: absolute;
+    left: calc(100% + 8px);
+    top: 50%;
+    z-index: 10;
+    transform: translateY(-50%);
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    color: var(--ink);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
