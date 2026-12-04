@@ -20,7 +20,8 @@ export function shiftLocalDate(localDate, days) {
 export function calculateItem(item) {
   const base = Number(item.baseAmount) || 0;
   const amount = Number(item.amount) || 0;
-  const scale = base > 0 ? amount / base : 0;
+  const unitConversionFactor = Number(item.unitConversionFactor) || 1;
+  const scale = base > 0 ? (amount * unitConversionFactor) / base : 0;
   const nutrients = item.nutrientsPerBase || {};
   return Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, (Number(nutrients[key]) || 0) * scale]));
 }
@@ -63,13 +64,15 @@ export function makeId(prefix = "item") {
   return `${prefix}_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`}`;
 }
 
-export function makeCatalogItem(food, amount = food.baseAmount, source = "catalog") {
+export function makeCatalogItem(food, amount = food.baseAmount, source = "catalog", unitOption = null) {
+  const selectedUnit = unitOption || { label: food.unit, baseUnitsPerUnit: 1 };
   return {
     id: makeId("food"),
     foodId: food.id,
     name: food.name,
     amount: Number(amount),
-    unit: food.unit,
+    unit: selectedUnit.label,
+    unitConversionFactor: Number(selectedUnit.baseUnitsPerUnit) || 1,
     baseAmount: food.baseAmount,
     nutrientsPerBase: {
       calories: food.calories,
@@ -78,6 +81,6 @@ export function makeCatalogItem(food, amount = food.baseAmount, source = "catalo
       fat: food.fat,
     },
     source,
-    aiEstimate: source === "ai" ? { estimatedAmount: Number(amount), note: "模擬影像辨識候選" } : null,
+    aiEstimate: source === "ai" ? { estimatedAmount: Number(amount), estimatedUnit: selectedUnit.label, note: "模擬影像辨識候選" } : null,
   };
 }

@@ -2,7 +2,7 @@ import {
   calculateItem, calculateMeal, getDailySummary, getDateInTimezone, getRemaining,
   formatDateLabel, makeCatalogItem, makeId, shiftLocalDate,
 } from "./domain.js";
-import { FOOD_CATALOG, getFoodById, searchFoods } from "./food-catalog.js";
+import { FOOD_CATALOG, getFoodById, getFoodUnitOptions, searchFoods } from "./food-catalog.js";
 import {
   clearDemoData, deleteMeal, deleteWorkout, getSession, loadUserState,
   saveMeal, saveProfile, saveWorkout, signInDemo, signOutDemo,
@@ -35,6 +35,7 @@ let toastTimer = null;
 const MEAL_TYPES = ["早餐", "午餐", "晚餐", "點心"];
 const MEAL_ICONS = { 早餐: "◒", 午餐: "◉", 晚餐: "◍", 點心: "✳" };
 const WORKOUT_TYPES = ["戶外健走", "跑步", "瑜伽", "伸展放鬆", "重訓", "騎自行車", "游泳", "其他活動"];
+const MANUAL_UNIT_OPTIONS = ["g", "ml", "份", "顆", "碗", "杯", "片"];
 const WORKOUT_ICONS = { 戶外健走: "⌁", 跑步: "↗", 瑜伽: "✳", 伸展放鬆: "⌒", 重訓: "▤", 騎自行車: "⌁", 游泳: "≈", 其他活動: "＋" };
 const NUTRIENTS = [
   { key: "protein", label: "蛋白質", color: "green" },
@@ -210,7 +211,7 @@ function renderMealDialog() {
   } else if (mealTab === "search") {
     panel = `<label class="search-box"><span>⌕</span><input id="food-search" type="search" value="${esc(mealSearchQuery)}" placeholder="搜尋常見食物，例如：雞蛋、地瓜" autocomplete="off" /></label><div id="food-results" class="food-results">${renderFoodResults(searchFoods(mealSearchQuery))}</div><p class="photo-note">目錄營養數值為課程展示用示範資料，正式使用前需以有來源的資料取代。</p>`;
   } else {
-    panel = `<form id="manual-food-form"><div class="manual-grid"><label class="field"><span>食物名稱</span><input name="name" maxlength="60" required placeholder="例如：家常燉蔬菜" /></label><label class="field"><span>份量</span><div class="input-unit"><input name="amount" type="number" min="0.1" max="10000" step="0.1" value="100" required /><span>g</span></div></label><label class="field"><span>熱量</span><div class="input-unit"><input name="calories" type="number" min="0" max="10000" step="0.1" value="0" required /><span>kcal</span></div></label><label class="field"><span>蛋白質</span><div class="input-unit"><input name="protein" type="number" min="0" max="1000" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>碳水化合物</span><div class="input-unit"><input name="carbs" type="number" min="0" max="1500" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>脂肪</span><div class="input-unit"><input name="fat" type="number" min="0" max="500" step="0.1" value="0" required /><span>g</span></div></label></div><div class="form-actions"><button class="button button-outline button-small" type="submit">加入手動食物 <span>＋</span></button><span class="muted">營養值以這份份量計算</span></div></form>`;
+    panel = `<form id="manual-food-form"><div class="manual-grid"><label class="field"><span>食物名稱</span><input name="name" maxlength="60" required placeholder="例如：家常燉蔬菜" /></label><label class="field"><span>份量</span><div class="input-unit"><input class="amount-unit-value" name="amount" type="number" min="0.1" max="10000" step="0.1" value="1" required /><select class="unit-select" name="unit" aria-label="手動食物份量單位">${MANUAL_UNIT_OPTIONS.map((unit) => `<option value="${unit}" ${unit === "份" ? "selected" : ""}>${unit}</option>`).join("")}</select></div></label><label class="field"><span>熱量</span><div class="input-unit"><input name="calories" type="number" min="0" max="10000" step="0.1" value="0" required /><span>kcal</span></div></label><label class="field"><span>蛋白質</span><div class="input-unit"><input name="protein" type="number" min="0" max="1000" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>碳水化合物</span><div class="input-unit"><input name="carbs" type="number" min="0" max="1500" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>脂肪</span><div class="input-unit"><input name="fat" type="number" min="0" max="500" step="0.1" value="0" required /><span>g</span></div></label></div><div class="form-actions"><button class="button button-outline button-small" type="submit">加入手動食物 <span>＋</span></button><span class="muted">營養值以所選單位與份量為基準，不會自動換算。</span></div></form>`;
   }
   mealDialogContent.innerHTML = `<div class="dialog-title-row"><div><span class="eyebrow">${isEdit ? "EDIT YOUR MEAL" : "ADD A MEAL"}</span><h2 id="meal-dialog-title">${isEdit ? "編輯餐點" : "記下一餐"}</h2><p>先整理餐點內容，確認後才會加入每日紀錄。</p></div><span class="demo-service-tag">前端模擬服務</span></div><div class="meal-meta-form"><label class="field compact"><span>餐別</span><select id="draft-meal-type">${mealTypeOptions(mealDraft.mealType)}</select></label><label class="field compact"><span>用餐日期</span><input id="draft-meal-date" type="date" value="${esc(mealDraft.localDate)}" required /></label><label class="field compact"><span>時間</span><input id="draft-meal-time" type="time" value="${esc(mealDraft.time)}" required /></label></div><div class="meal-tabs" role="tablist" aria-label="新增食物方式">${tabs.map(([key, label]) => `<button class="meal-tab ${mealTab === key ? "active" : ""}" role="tab" aria-selected="${mealTab === key}" data-meal-tab="${key}" type="button">${label}</button>`).join("")}</div><div class="meal-tab-panel">${panel}</div><section class="draft-section"><div class="draft-header"><strong>這餐的食物 <span class="count-badge">${mealDraft.items.length}</span></strong><span>修改份量會同步更新營養值</span></div><div class="draft-list">${renderDraftRows()}</div>${mealDraft.items.length ? `<div class="draft-totals"><span>熱量 <strong>${Math.round(calculateMeal(mealDraft).calories)} kcal</strong></span><span>蛋白質 <strong>${calculateMeal(mealDraft).protein.toFixed(1)} g</strong></span><span>碳水 <strong>${calculateMeal(mealDraft).carbs.toFixed(1)} g</strong></span><span>脂肪 <strong>${calculateMeal(mealDraft).fat.toFixed(1)} g</strong></span></div>` : ""}</section><div class="dialog-actions"><button class="button button-quiet button-small" data-action="cancel-meal" type="button">取消</button><div class="dialog-actions-right">${isEdit ? `<button class="button button-danger button-small" data-action="delete-meal-from-dialog" type="button">刪除餐點</button>` : ""}<button class="button button-dark button-small" data-action="save-meal" type="button" ${mealDraft.items.length ? "" : "disabled"}>${isEdit ? "儲存變更" : "確認並加入"} <span>↗</span></button></div></div>`;
 }
@@ -225,7 +226,15 @@ function renderDraftRows() {
   return mealDraft.items.map((item, index) => {
     const linkedFood = getFoodById(item.foodId);
     const totals = calculateItem(item);
-    return `<article class="draft-row ${linkedFood ? "" : "draft-row-custom"}" data-draft-index="${index}"><label><span>食物名稱</span><input data-item-name value="${esc(item.name)}" maxlength="60" aria-label="食物名稱" /></label><label><span>份量（${esc(item.unit)}）</span><input data-item-amount type="number" min="0.1" max="10000" step="0.1" value="${Number(item.amount)}" aria-label="食物份量" /></label><label class="draft-food-select-wrap"><span>營養來源</span><select data-item-food aria-label="選擇食物營養資料"><option value="">手動</option>${FOOD_CATALOG.map((food) => `<option value="${esc(food.id)}" ${item.foodId === food.id ? "selected" : ""}>${esc(food.name)}</option>`).join("")}</select></label><div class="draft-kcal">${Math.round(totals.calories)} kcal</div><button class="remove-draft" data-action="remove-draft-item" data-index="${index}" type="button" aria-label="移除此食物">×</button>${!linkedFood ? `<div class="custom-nutrients"><label>熱量 <input data-item-nutrient="calories" type="number" min="0" step="0.1" value="${Number(item.nutrientsPerBase.calories).toFixed(1)}" /></label><label>蛋白質 <input data-item-nutrient="protein" type="number" min="0" step="0.1" value="${Number(item.nutrientsPerBase.protein).toFixed(1)}" /></label><label>碳水 <input data-item-nutrient="carbs" type="number" min="0" step="0.1" value="${Number(item.nutrientsPerBase.carbs).toFixed(1)}" /></label><label>脂肪 <input data-item-nutrient="fat" type="number" min="0" step="0.1" value="${Number(item.nutrientsPerBase.fat).toFixed(1)}" /></label></div>` : ""}</article>`;
+    const unitOptions = linkedFood ? getFoodUnitOptions(linkedFood) : MANUAL_UNIT_OPTIONS.map((label) => ({ label, baseUnitsPerUnit: 1 }));
+    const canChangeUnit = !linkedFood || unitOptions.length > 1;
+    const unitControl = canChangeUnit
+      ? `<select data-item-unit aria-label="食物份量單位">${unitOptions.map((option) => `<option value="${esc(option.label)}" ${item.unit === option.label ? "selected" : ""}>${esc(option.label)}</option>`).join("")}</select>`
+      : `<span class="draft-unit-static">${esc(item.unit)}</span>`;
+    const reviewWarning = item.requiresNutrientReview
+      ? `<p class="unit-review-warning" data-unit-review-warning>單位已變更，請依目前 ${Number(item.amount)} ${esc(item.unit)} 重新輸入熱量與三大營養素。完成前份量不可調整。</p>`
+      : "";
+    return `<article class="draft-row ${linkedFood ? "" : "draft-row-custom"}" data-draft-index="${index}"><label><span>食物名稱</span><input data-item-name value="${esc(item.name)}" maxlength="60" aria-label="食物名稱" /></label><label><span>份量</span><div class="draft-amount-control"><input data-item-amount type="number" min="0.1" max="10000" step="0.1" value="${Number(item.amount)}" ${item.requiresNutrientReview ? "disabled" : ""} aria-label="食物份量（${esc(item.unit)}）" />${unitControl}</div></label><label class="draft-food-select-wrap"><span>營養來源</span><select data-item-food aria-label="選擇食物營養資料"><option value="">手動</option>${FOOD_CATALOG.map((food) => `<option value="${esc(food.id)}" ${item.foodId === food.id ? "selected" : ""}>${esc(food.name)}</option>`).join("")}</select></label><div class="draft-kcal">${Math.round(totals.calories)} kcal</div><button class="remove-draft" data-action="remove-draft-item" data-index="${index}" type="button" aria-label="移除此食物">×</button>${!linkedFood ? `<div class="custom-nutrients">${reviewWarning}<label>熱量 <input data-item-nutrient="calories" type="number" min="0" step="0.1" value="${item.requiresNutrientReview && !item.nutrientReviewKeys?.includes("calories") ? "" : Number(item.nutrientsPerBase.calories).toFixed(1)}" /></label><label>蛋白質 <input data-item-nutrient="protein" type="number" min="0" step="0.1" value="${item.requiresNutrientReview && !item.nutrientReviewKeys?.includes("protein") ? "" : Number(item.nutrientsPerBase.protein).toFixed(1)}" /></label><label>碳水 <input data-item-nutrient="carbs" type="number" min="0" step="0.1" value="${item.requiresNutrientReview && !item.nutrientReviewKeys?.includes("carbs") ? "" : Number(item.nutrientsPerBase.carbs).toFixed(1)}" /></label><label>脂肪 <input data-item-nutrient="fat" type="number" min="0" step="0.1" value="${item.requiresNutrientReview && !item.nutrientReviewKeys?.includes("fat") ? "" : Number(item.nutrientsPerBase.fat).toFixed(1)}" /></label></div>` : ""}</article>`;
   }).join("");
 }
 
@@ -261,6 +270,10 @@ function saveCurrentMeal() {
   }
   if (!mealDraft.items.length) {
     notify("請先新增至少一項食物。", "error");
+    return;
+  }
+  if (mealDraft.items.some((item) => item.requiresNutrientReview)) {
+    notify("更改單位後，請依新單位重新輸入該食物的熱量與三大營養素。", "error");
     return;
   }
   mealDraft.items = mealDraft.items.map((item) => ({ ...item, name: item.name.trim(), amount: Number(item.amount) }));
@@ -426,17 +439,45 @@ function handleChange(event) {
     const item = mealDraft.items[Number(row.dataset.draftIndex)];
     const food = getFoodById(event.target.value);
     if (food) {
-      const amount = Number($("[data-item-amount]", row).value) || food.baseAmount;
-      const next = makeCatalogItem(food, amount, item.source === "ai" ? "ai" : "search");
+      const next = makeCatalogItem(food, food.baseAmount, item.source === "ai" ? "ai" : "search");
       next.id = item.id;
-      next.amount = amount;
       mealDraft.items[Number(row.dataset.draftIndex)] = next;
     } else {
+      if (!item.foodId) return;
       const existingTotals = calculateItem(item);
-      const amount = Number($("[data-item-amount]", row).value) || 100;
-      mealDraft.items[Number(row.dataset.draftIndex)] = { ...item, foodId: null, source: "manual", baseAmount: amount, amount, unit: "g", nutrientsPerBase: existingTotals, aiEstimate: null };
+      const amount = Number($("[data-item-amount]", row).value) || item.baseAmount || 1;
+      const linkedFood = getFoodById(item.foodId);
+      const baseAmount = amount * (Number(item.unitConversionFactor) || 1);
+      mealDraft.items[Number(row.dataset.draftIndex)] = { ...item, foodId: null, source: "manual", baseAmount, amount: baseAmount, unit: linkedFood?.unit || item.unit, unitConversionFactor: 1, nutrientsPerBase: existingTotals, aiEstimate: null, requiresNutrientReview: false };
     }
     return renderMealDialog();
+  }
+  if (event.target.matches("[data-item-unit]")) {
+    const row = event.target.closest(".draft-row");
+    const index = Number(row.dataset.draftIndex);
+    const item = mealDraft.items[index];
+    const nextUnit = event.target.value;
+    if (item.foodId) {
+      const food = getFoodById(item.foodId);
+      const selected = getFoodUnitOptions(food).find((option) => option.label === nextUnit);
+      if (!selected) return;
+      const previousFactor = Number(item.unitConversionFactor) || 1;
+      const nextFactor = Number(selected.baseUnitsPerUnit) || 1;
+      const baseQuantity = Number(item.amount) * previousFactor;
+      item.unit = selected.label;
+      item.unitConversionFactor = nextFactor;
+      item.amount = baseQuantity / nextFactor;
+    } else if (item.unit !== nextUnit) {
+      item.unit = nextUnit;
+      item.unitConversionFactor = 1;
+      item.baseAmount = Number(item.amount);
+      item.nutrientsPerBase = { calories: 0, protein: 0, carbs: 0, fat: 0 };
+      item.requiresNutrientReview = true;
+      item.nutrientReviewKeys = [];
+    }
+    renderMealDialog();
+    if (item.requiresNutrientReview) notify("請依新單位重新輸入熱量與三大營養素。", "error");
+    return;
   }
 }
 
@@ -453,7 +494,18 @@ function handleInput(event) {
     const item = mealDraft.items[Number(row.dataset.draftIndex)];
     if (event.target.matches("[data-item-amount]")) item.amount = Number(event.target.value) || 0;
     if (event.target.matches("[data-item-name]")) item.name = event.target.value;
-    if (event.target.matches("[data-item-nutrient]")) item.nutrientsPerBase[event.target.dataset.itemNutrient] = Number(event.target.value) || 0;
+    if (event.target.matches("[data-item-nutrient]")) {
+      const nutrient = event.target.dataset.itemNutrient;
+      item.nutrientsPerBase[nutrient] = Number(event.target.value) || 0;
+      if (item.requiresNutrientReview) {
+        item.nutrientReviewKeys = [...new Set([...(item.nutrientReviewKeys || []), nutrient])];
+        if (["calories", "protein", "carbs", "fat"].every((key) => item.nutrientReviewKeys.includes(key))) {
+          item.requiresNutrientReview = false;
+          $(`[data-draft-index="${row.dataset.draftIndex}"] [data-unit-review-warning]`)?.remove();
+          $(`[data-draft-index="${row.dataset.draftIndex}"] [data-item-amount]`)?.removeAttribute("disabled");
+        }
+      }
+    }
     const kcal = $(".draft-kcal", row);
     if (kcal) kcal.textContent = `${Math.round(calculateItem(item).calories)} kcal`;
     const totals = calculateMeal(mealDraft);
@@ -485,7 +537,7 @@ function handleSubmit(event) {
     const amount = Number(data.get("amount"));
     if (!(amount > 0)) return notify("份量需大於 0。", "error");
     const nutrientsPerBase = Object.fromEntries(["calories", "protein", "carbs", "fat"].map((key) => [key, Number(data.get(key)) || 0]));
-    mealDraft.items.push({ id: makeId("food"), foodId: null, name: String(data.get("name")).trim(), amount, unit: "g", baseAmount: amount, nutrientsPerBase, source: "manual", aiEstimate: null });
+    mealDraft.items.push({ id: makeId("food"), foodId: null, name: String(data.get("name")).trim(), amount, unit: String(data.get("unit")), unitConversionFactor: 1, baseAmount: amount, nutrientsPerBase, source: "manual", aiEstimate: null });
     mealDraft.source = "manual";
     mealTab = "search";
     renderMealDialog();

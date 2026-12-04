@@ -26,6 +26,22 @@ export const FOOD_CATALOG = [
   { id: "rice-noodle", name: "米粉（熟）", aliases: ["米粉"], category: "主食", baseAmount: 100, unit: "g", calories: 109, protein: 1.8, carbs: 25, fat: 0.2 },
 ];
 
+// Household measures are opt-in and food-specific. Each conversion value is
+// the number of the food's base units represented by one selectable unit.
+// Keep this empty until a reliable source provides a conversion for that food.
+export function getFoodUnitOptions(food) {
+  if (!food) return [];
+  const base = { label: food.unit, baseUnitsPerUnit: 1 };
+  const options = Array.isArray(food.unitOptions) ? food.unitOptions : [];
+  const seen = new Set([base.label]);
+  return [base, ...options].filter((option) => {
+    const factor = Number(option.baseUnitsPerUnit);
+    if (!option.label || !Number.isFinite(factor) || factor <= 0 || seen.has(option.label)) return false;
+    seen.add(option.label);
+    return true;
+  });
+}
+
 export function searchFoods(query) {
   const term = String(query || "").trim().toLocaleLowerCase("zh-TW");
   if (!term) return FOOD_CATALOG.slice(0, 8);
