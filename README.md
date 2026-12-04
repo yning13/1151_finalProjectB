@@ -38,3 +38,13 @@ python -m http.server 8000
 ```sh
 npm test
 ```
+
+### 專題文件與介面素材
+
+- [系統開發需求定義書](./系統開發需求定義書.docx)
+- [系統規劃書](./系統規劃書_AI飲食與健身管理系統.docx)
+- [最終系統規格書](./AI飲食與健身管理系統_最終系統規格書.docx)
+- [UI／UX 模擬 PDF](./shiheng_ui_ux_mockups.pdf)
+- [今日總覽 SVG](./01-today-overview.svg)
+- [AI 餐點確認 SVG](./02-ai-meal-review.svg)
+- [活動紀錄 SVG](./03-activity-log.svg)
