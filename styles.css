@@ -116,3 +116,5 @@
 
 /* 營養三欄太擠：改為每項一行 */
 .macro-list{grid-template-columns:1fr;gap:16px}.macro-item{gap:7px}
+
+.brand-mark-img{display:block;width:46px;height:46px;border-radius:12px;object-fit:cover;background:none;padding:0;flex:none}@media(max-width:780px){.sidebar .brand-mark-img{width:44px;height:44px}}
