@@ -95,3 +95,11 @@
   .draft-amount-control { grid-template-columns: minmax(0, 1fr) 40px; }
   .input-unit .unit-select { width: 52px; }
 }
+
+/* 修正：頭像被長 email 擠成橢圓 */
+.account-avatar{flex:0 0 39px;min-width:39px;aspect-ratio:1/1}
+/* 登出：電腦版側邊欄顯示文字，窄螢幕改由頂端列提供 */
+.sign-out-button{white-space:nowrap;padding:4px 6px;font-size:10px}
+.topbar-sign-out{display:none;white-space:nowrap;font-size:11px}
+.draft-section + .meal-tabs{margin-top:18px}
+@media(max-width:780px){.sidebar .sign-out-button{display:none}.topbar-sign-out{display:inline-block}}

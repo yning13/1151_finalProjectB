@@ -54,7 +54,7 @@
         </nav>
         <div class="sidebar-bottom">
           <div class="side-note"><span class="note-spark">✳</span><p>照顧自己的方式，<br />不必和任何人一樣。</p></div>
-          <div class="profile-mini"><div id="avatar" class="avatar">日</div><div class="profile-mini-copy"><strong id="sidebar-name">日常使用者</strong><span>個人空間</span></div><button class="icon-button" id="sign-out" type="button" title="登出" aria-label="登出">↗</button></div>
+          <div class="profile-mini"><div id="avatar" class="avatar">日</div><div class="profile-mini-copy"><strong id="sidebar-name">日常使用者</strong><span>個人空間</span></div><button class="text-button sign-out-button" id="sign-out" type="button" title="登出" aria-label="登出">登出 ↗</button></div>
         </div>
       </aside>
 
@@ -62,7 +62,7 @@
         <header class="topbar">
           <button id="mobile-menu" class="icon-button mobile-menu" type="button" aria-label="開啟導覽">☰</button>
           <div class="breadcrumb"><span>日常紀錄</span><span class="crumb-separator">/</span><strong id="page-label">今日總覽</strong></div>
-          <div class="topbar-right"><span class="demo-chip"><span></span> Firebase 雲端資料</span><button id="top-avatar" class="avatar avatar-small" type="button" aria-label="前往個人設定">日</button></div>
+          <div class="topbar-right"><span class="demo-chip"><span></span> Firebase 雲端資料</span><button id="topbar-sign-out" class="text-button topbar-sign-out" type="button">登出</button><button id="top-avatar" class="avatar avatar-small" type="button" aria-label="前往個人設定">日</button></div>
         </header>
 
         <section id="today-page" class="page-content" data-page-content="today">
@@ -117,7 +117,7 @@
               </form>
             </section>
             <aside class="settings-aside">
-              <section class="card privacy-card"><span class="eyebrow">YOUR DATA, YOUR CHOICE</span><h3>資料與隱私</h3><p>個人檔案、餐點與活動會儲存在 Firebase Cloud Firestore，並依登入帳號隔離。</p><div class="privacy-divider"></div><p>照片辨識仍使用本機模擬服務，圖片不會上傳，也不會永久保存。</p><span class="privacy-shield">◈</span></section>
+              <section class="card privacy-card"><span class="eyebrow">YOUR DATA, YOUR CHOICE</span><h3>資料與隱私</h3><p>個人檔案、餐點與活動會儲存在 Firebase Cloud Firestore，並依登入帳號隔離。</p><div class="privacy-divider"></div><p>使用照片辨識時，你選的餐點照片會傳送至 Google Gemini 進行辨識；本網站不會保存照片。免費版的內容可能被 Google 用於改善服務，請避免上傳含個人資訊的照片。</p><span class="privacy-shield">◈</span></section>
               <section class="card account-card"><div class="account-avatar" id="settings-avatar">日</div><div><span class="eyebrow">GOOGLE ACCOUNT</span><strong id="settings-email">—</strong><button id="settings-sign-out" class="text-button" type="button">登出此帳號 ↗</button></div></section>
             </aside>
           </div>
