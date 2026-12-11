@@ -9,14 +9,13 @@ test("every catalog food has numeric nutrients and a traceable source", () => {
       assert.ok(Number.isFinite(food[key]) && food[key] >= 0, `${food.id}.${key}`);
     }
     assert.ok(food.nutritionSource && food.nutritionDatasetVersion, `${food.id} source`);
-    if (food.verified) assert.match(food.nutritionSource, /整合編號 [A-Z0-9]+/, `${food.id} sample id`);
-    else assert.match(food.nutritionSource, /未核實/, `${food.id} demo label`);
+    assert.ok(food.verified, `${food.id} verified`);
+    assert.match(food.nutritionSource, /整合編號 [A-Z0-9]+/, `${food.id} sample id`);
   }
 });
 
-test("only the three foods without an official match remain unverified", () => {
-  const unverified = FOOD_CATALOG.filter((food) => !food.verified).map((food) => food.id).sort();
-  assert.deepEqual(unverified, ["bread", "rice-noodle", "yogurt"]);
+test("all foods are matched to an official sample", () => {
+  assert.deepEqual(FOOD_CATALOG.filter((food) => !food.verified), []);
 });
 
 test("milk uses grams to match the 100 g source basis", () => {
