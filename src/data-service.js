@@ -42,6 +42,16 @@ function toFirestoreTimestamp(value) {
   return Timestamp.fromDate(date);
 }
 
+// 編輯紀錄時資料會被複製，Firestore Timestamp 可能變成只有 seconds/nanoseconds 的普通物件，
+// 必須還原，否則 Firestore 規則（createdAt is timestamp）會拒絕寫入。
+function restoreTimestamp(value) {
+  if (value instanceof Timestamp) return value;
+  if (value && typeof value.seconds === "number" && typeof value.nanoseconds === "number") {
+    return new Timestamp(value.seconds, value.nanoseconds);
+  }
+  return value;
+}
+
 function normalizeRecordOnRead(snapshot) {
   const data = snapshot.data();
   const occurredAt = toUtcDate(data.occurredAt);
@@ -101,7 +111,7 @@ export async function saveProfile(uid, profile) {
 export async function saveMeal(uid, meal) {
   requireFirebase();
   const mealRef = doc(db, "users", uid, "meals", meal.id);
-  const previous = meal.createdAt ? {} : { createdAt: serverTimestamp() };
+  const previous = { createdAt: meal.createdAt ? restoreTimestamp(meal.createdAt) : serverTimestamp() };
   await setDoc(mealRef, {
     ...meal,
     occurredAt: toFirestoreTimestamp(meal.occurredAt),
@@ -119,7 +129,7 @@ export async function deleteMeal(uid, mealId) {
 export async function saveWorkout(uid, workout) {
   requireFirebase();
   const workoutRef = doc(db, "users", uid, "workouts", workout.id);
-  const previous = workout.createdAt ? {} : { createdAt: serverTimestamp() };
+  const previous = { createdAt: workout.createdAt ? restoreTimestamp(workout.createdAt) : serverTimestamp() };
   await setDoc(workoutRef, {
     ...workout,
     occurredAt: toFirestoreTimestamp(workout.occurredAt),
