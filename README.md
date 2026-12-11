@@ -1,12 +1,14 @@
 # 日常養成｜飲食與運動紀錄
 
+**展示網站：** https://yning13.github.io/1151_finalProjectB/
+
 以 HTML、CSS 與 JavaScript 建立的響應式飲食與運動日誌。Google 登入使用 Firebase Authentication；個人檔案、餐點和活動使用 Cloud Firestore；Cloud Functions 程式會依資料變更更新每日摘要。
 
 ## Firebase 專案狀態
 
 - Firebase 專案：`daily-wellness-6b434`。
 - Web App：`Daily Wellness Web`（App ID：`1:552875201034:web:c090c497494c0b7b9bc5f3`），設定位於 `src/firebase-config.js`。
-- Google Authentication 已啟用，公開名稱為 `Daily Wellness`，支援信箱為 `youninglee0@gmail.com`。授權網域包含 `localhost`、`yning13.github.io` 與 Firebase 預設網域。
+- Google Authentication 已啟用，公開名稱為 `Daily Wellness`。授權網域包含 `localhost`、`yning13.github.io` 與 Firebase 預設網域。
 - Cloud Firestore：Enterprise Native mode，資料庫 `wellness`，區域 `asia-east1`（台灣）。資料庫以正式版模式建立；目前部署的規則只允許已登入使用者存取自己 UID 底下的資料，摘要集合僅限後端。
 - Firestore UID 私有規則已部署；Cloud Functions 程式碼位於 `functions/index.js`，尚未部署。Firebase Console 顯示此專案必須先升級至 Blaze（即付即用）並連結帳單帳戶，才能部署 Cloud Functions。
 
@@ -56,7 +58,7 @@ python -m http.server 8000
 ## Gemini 照片辨識設定
 
 - 辨識程式為 `src/gemini-ai-service.js`，直接呼叫 Gemini API；模型名稱與金鑰設定在 `src/gemini-config.js`（範本：`src/gemini-config.example.js`）。
-- 金鑰以 Base64 存放，只是避免被自動掃描，並非加密，因此金鑰必須在 Google Cloud Console 限制只能由本網站網域使用，且所屬專案不要綁定帳單。
+- 金鑰以 Base64 存放，只是避免被自動掃描，並非加密；金鑰會出現在公開的網站檔案中，任何人都能取得。為避免產生費用，金鑰所屬的 Google Cloud 專案沒有綁定帳單，被他人使用時只會消耗免費額度，不會產生費用。目前**沒有**設定 HTTP referrer（網站網域）限制，這是已知的取捨；若之後要加強，可在 Google Cloud Console 的金鑰設定中限制只能由本網站網域使用。
 - 隱私：使用者選擇的餐點照片會傳送至 Google Gemini 進行辨識；使用免費方案時，送出的內容可能被 Google 用於改善產品。介面上已有提示。
 - 辨識結果只會成為可編輯的候選；辨識失敗時仍可搜尋食物或手動輸入。
 
