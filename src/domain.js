@@ -1,14 +1,13 @@
+import {
+  DEFAULT_TIMEZONE,
+  resolveRecordTime,
+  utcToZonedParts,
+} from "./time.js";
+
 export const NUTRIENT_KEYS = ["calories", "protein", "carbs", "fat"];
 
-export function getDateInTimezone(date = new Date(), timezone = "Asia/Taipei") {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${values.year}-${values.month}-${values.day}`;
+export function getDateInTimezone(date = new Date(), timezone = DEFAULT_TIMEZONE) {
+  return utcToZonedParts(date, timezone).localDate;
 }
 
 export function shiftLocalDate(localDate, days) {
@@ -34,14 +33,35 @@ export function calculateMeal(meal) {
   }, Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, 0])));
 }
 
+export function sortByOccurredAt(records, fallbackTimezone = DEFAULT_TIMEZONE) {
+  return [...records].sort((a, b) => {
+    const timeA = resolveRecordTime(a, fallbackTimezone).occurredAt.getTime();
+    const timeB = resolveRecordTime(b, fallbackTimezone).occurredAt.getTime();
+    return timeA - timeB;
+  });
+}
+
 export function getDailySummary(state, localDate) {
-  const meals = (state.meals || []).filter((meal) => meal.localDate === localDate && meal.confirmed === true);
-  const workouts = (state.workouts || []).filter((workout) => workout.localDate === localDate);
+  const fallbackTimezone = state.profile?.timezone || DEFAULT_TIMEZONE;
+  const matchesDate = (record) => {
+    if (record.localDate) return record.localDate === localDate;
+    return resolveRecordTime(record, fallbackTimezone).localDate === localDate;
+  };
+
+  const meals = sortByOccurredAt(
+    (state.meals || []).filter((meal) => matchesDate(meal) && meal.confirmed === true),
+    fallbackTimezone,
+  );
+  const workouts = sortByOccurredAt(
+    (state.workouts || []).filter((workout) => matchesDate(workout)),
+    fallbackTimezone,
+  );
   const nutrients = meals.reduce((sum, meal) => {
     const total = calculateMeal(meal);
     for (const key of NUTRIENT_KEYS) sum[key] += total[key];
     return sum;
   }, Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, 0])));
+
   return {
     nutrients,
     meals,
@@ -83,6 +103,7 @@ export function makeCatalogItem(food, amount = food.baseAmount, source = "catalo
     nutritionSource: food.nutritionSource || "來源未核實",
     nutritionDatasetVersion: food.nutritionDatasetVersion || null,
     source,
-    aiEstimate: source === "ai" ? { estimatedAmount: Number(amount), estimatedUnit: selectedUnit.label, note: "模擬影像辨識候選" } : null,
+    aiEstimate: source === "ai" ? { estimatedAmount: Number(amount), estimatedUnit: selectedUnit.label, note: "AI 影像辨識估算（待確認）" } : null,
   };
 }
+

@@ -10,13 +10,13 @@ test("scales catalog nutrition by entered portion", () => {
 test("calculates meal totals and daily summary from confirmed records only", () => {
   const state = {
     meals: [
-      { id: "a", localDate: "2026-12-04", confirmed: true, items: [{ amount: 100, baseAmount: 100, nutrientsPerBase: { calories: 120, protein: 5, carbs: 20, fat: 2 } }] },
-      { id: "b", localDate: "2026-12-04", confirmed: false, items: [{ amount: 100, baseAmount: 100, nutrientsPerBase: { calories: 999, protein: 9, carbs: 9, fat: 9 } }] },
-      { id: "c", localDate: "2026-12-03", confirmed: true, items: [{ amount: 100, baseAmount: 100, nutrientsPerBase: { calories: 500, protein: 2, carbs: 3, fat: 4 } }] },
+      { id: "a", localDate: "2026-12-04", time: "08:00", confirmed: true, items: [{ amount: 100, baseAmount: 100, nutrientsPerBase: { calories: 120, protein: 5, carbs: 20, fat: 2 } }] },
+      { id: "b", localDate: "2026-12-04", time: "09:00", confirmed: false, items: [{ amount: 100, baseAmount: 100, nutrientsPerBase: { calories: 999, protein: 9, carbs: 9, fat: 9 } }] },
+      { id: "c", localDate: "2026-12-03", time: "12:00", confirmed: true, items: [{ amount: 100, baseAmount: 100, nutrientsPerBase: { calories: 500, protein: 2, carbs: 3, fat: 4 } }] },
     ],
     workouts: [
-      { localDate: "2026-12-04", durationMinutes: 30 },
-      { localDate: "2026-12-03", durationMinutes: 10 },
+      { id: "w1", localDate: "2026-12-04", time: "18:00", durationMinutes: 30 },
+      { id: "w2", localDate: "2026-12-03", time: "18:00", durationMinutes: 10 },
     ],
   };
   const summary = getDailySummary(state, "2026-12-04");
@@ -25,6 +25,42 @@ test("calculates meal totals and daily summary from confirmed records only", () 
   assert.equal(summary.workouts.length, 1);
   assert.equal(summary.workoutMinutes, 30);
   assert.equal(calculateMeal(summary.meals[0]).protein, 5);
+});
+
+test("getDailySummary handles mixed legacy and timestamp records and sorts by occurredAt", () => {
+  const state = {
+    profile: { timezone: "Asia/Taipei" },
+    meals: [
+      // 新資料：台北 12:00 (UTC 04:00)
+      {
+        id: "new-lunch",
+        localDate: "2026-12-04",
+        time: "12:00",
+        occurredAt: new Date("2026-12-04T04:00:00.000Z"),
+        timezone: "Asia/Taipei",
+        confirmed: true,
+        items: [{ amount: 100, baseAmount: 100, nutrientsPerBase: { calories: 400, protein: 20, carbs: 40, fat: 10 } }],
+      },
+      // 舊資料：無 occurredAt，台北 08:30 (UTC 00:30)
+      {
+        id: "legacy-breakfast",
+        localDate: "2026-12-04",
+        time: "08:30",
+        confirmed: true,
+        items: [{ amount: 100, baseAmount: 100, nutrientsPerBase: { calories: 250, protein: 10, carbs: 30, fat: 8 } }],
+      },
+    ],
+    workouts: [
+      { id: "w-new", localDate: "2026-12-04", time: "19:00", occurredAt: new Date("2026-12-04T11:00:00.000Z"), timezone: "Asia/Taipei", durationMinutes: 40 },
+      { id: "w-legacy", localDate: "2026-12-04", time: "07:00", durationMinutes: 20 },
+    ],
+  };
+
+  const summary = getDailySummary(state, "2026-12-04");
+  assert.deepEqual(summary.meals.map((m) => m.id), ["legacy-breakfast", "new-lunch"]);
+  assert.deepEqual(summary.workouts.map((w) => w.id), ["w-legacy", "w-new"]);
+  assert.equal(summary.nutrients.calories, 650);
+  assert.equal(summary.workoutMinutes, 60);
 });
 
 test("shows goal difference as remaining or overage", () => {
@@ -38,5 +74,4 @@ test("uses the requested timezone for calendar day and shifts dates without host
   assert.equal(shiftLocalDate("2026-12-04", -1), "2026-12-03");
   assert.equal(shiftLocalDate("2026-12-31", 1), "2027-01-01");
 });
-
 

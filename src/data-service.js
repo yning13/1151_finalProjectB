@@ -7,6 +7,7 @@ import {
   signOut,
 } from "firebase/auth";
 import {
+  Timestamp,
   collection,
   deleteDoc,
   doc,
@@ -17,6 +18,7 @@ import {
   setDoc,
 } from "firebase/firestore";
 import { firebaseConfig, firestoreDatabaseId, isFirebaseConfigured } from "./firebase-config.js";
+import { toUtcDate } from "./time.js";
 
 let auth = null;
 let db = null;
@@ -31,6 +33,23 @@ function requireFirebase() {
   if (!auth || !db) {
     throw new Error("Firebase 尚未設定。請先依 README 的步驟建立專案並填入 Web App 設定。");
   }
+}
+
+function toFirestoreTimestamp(value) {
+  if (value instanceof Timestamp) return value;
+  const date = toUtcDate(value);
+  if (!date) throw new Error("occurredAt 必須為有效的時間。");
+  return Timestamp.fromDate(date);
+}
+
+function normalizeRecordOnRead(snapshot) {
+  const data = snapshot.data();
+  const occurredAt = toUtcDate(data.occurredAt);
+  return {
+    ...data,
+    id: snapshot.id,
+    ...(occurredAt ? { occurredAt } : {}),
+  };
 }
 
 export function observeAuthState(callback) {
@@ -64,8 +83,8 @@ export async function loadUserState(uid) {
 
   return {
     profile: userSnapshot.exists() ? userSnapshot.data().profile || null : null,
-    meals: mealSnapshots.docs.map((snapshot) => ({ ...snapshot.data(), id: snapshot.id })),
-    workouts: workoutSnapshots.docs.map((snapshot) => ({ ...snapshot.data(), id: snapshot.id })),
+    meals: mealSnapshots.docs.map(normalizeRecordOnRead),
+    workouts: workoutSnapshots.docs.map(normalizeRecordOnRead),
   };
 }
 
@@ -85,6 +104,7 @@ export async function saveMeal(uid, meal) {
   const previous = meal.createdAt ? {} : { createdAt: serverTimestamp() };
   await setDoc(mealRef, {
     ...meal,
+    occurredAt: toFirestoreTimestamp(meal.occurredAt),
     ...previous,
     confirmed: true,
     updatedAt: serverTimestamp(),
@@ -102,6 +122,7 @@ export async function saveWorkout(uid, workout) {
   const previous = workout.createdAt ? {} : { createdAt: serverTimestamp() };
   await setDoc(workoutRef, {
     ...workout,
+    occurredAt: toFirestoreTimestamp(workout.occurredAt),
     ...previous,
     updatedAt: serverTimestamp(),
   }, { merge: true });
@@ -111,3 +132,4 @@ export async function deleteWorkout(uid, workoutId) {
   requireFirebase();
   await deleteDoc(doc(db, "users", uid, "workouts", workoutId));
 }
+

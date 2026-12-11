@@ -1,14 +1,17 @@
 import {
   calculateItem, calculateMeal, getDailySummary, getDateInTimezone, getRemaining,
-  formatDateLabel, makeCatalogItem, makeId, shiftLocalDate,
+  formatDateLabel, makeCatalogItem, makeId, shiftLocalDate, sortByOccurredAt,
 } from "./domain.js";
+import {
+  DEFAULT_TIMEZONE, buildRecordTimeFields, resolveRecordTime, utcToZonedParts,
+} from "./time.js";
 import { FOOD_CATALOG, getFoodById, getFoodUnitOptions, searchFoods } from "./food-catalog.js";
 import {
   deleteMeal, deleteWorkout, loadUserState, observeAuthState,
   saveMeal, saveProfile, saveWorkout, signInWithGoogle, signOutUser,
 } from "./data-service.js";
 import { isFirebaseConfigured } from "./firebase-config.js";
-import { recognizeMealImage } from "./mock-ai-service.js";
+import { recognizeMealImage } from "./gemini-ai-service.js";
 import { compressImage } from "./image-service.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -48,13 +51,9 @@ function esc(value = "") {
   return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 }
 
-function activeTimezone() { return userState?.profile?.timezone || "Asia/Taipei"; }
+function activeTimezone() { return userState?.profile?.timezone || DEFAULT_TIMEZONE; }
 function todayInUserTimezone() { return getDateInTimezone(new Date(), activeTimezone()); }
-function timeInTimezone(timezone = activeTimezone()) {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${values.hour}:${values.minute}`;
-}
+function timeInTimezone(timezone = activeTimezone()) { return utcToZonedParts(new Date(), timezone).time; }
 
 async function setScreen(firebaseUser) {
   if (!firebaseUser) {
@@ -71,7 +70,7 @@ async function setScreen(firebaseUser) {
     photoURL: firebaseUser.photoURL || "",
   };
   userState = await loadUserState(session.uid);
-  selectedDate = getDateInTimezone(new Date(), userState.profile?.timezone || "Asia/Taipei");
+  selectedDate = getDateInTimezone(new Date(), userState.profile?.timezone || DEFAULT_TIMEZONE);
   loginView.hidden = true;
   appView.hidden = false;
   if (!userState.profile) switchPage("settings");
@@ -109,7 +108,7 @@ function renderIdentity() {
 function fillProfileForm() {
   const profile = userState?.profile;
   $("#profile-name").value = profile?.displayName || session?.displayName || "";
-  $("#profile-timezone").value = profile?.timezone || "Asia/Taipei";
+  $("#profile-timezone").value = profile?.timezone || DEFAULT_TIMEZONE;
   $("#target-calories").value = profile?.dailyTargets?.calories ?? "";
   $("#target-protein").value = profile?.dailyTargets?.protein ?? "";
   $("#target-carbs").value = profile?.dailyTargets?.carbs ?? "";
@@ -161,14 +160,16 @@ function renderMeals(meals) {
     host.innerHTML = `<div class="empty-state"><span class="empty-icon">◌</span><strong>這一天還沒有餐點紀錄</strong><p>記下今天吃了什麼，慢慢了解自己的日常。</p><button class="text-button" data-action="add-meal">新增第一筆餐點 ↗</button></div>`;
     return;
   }
-  const sorted = [...meals].sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+  const displayTimezone = activeTimezone();
+  const sorted = sortByOccurredAt(meals, displayTimezone);
   host.innerHTML = MEAL_TYPES.filter((type) => sorted.some((meal) => meal.mealType === type)).map((type) => {
     const group = sorted.filter((meal) => meal.mealType === type);
     return `<div class="meal-group"><div class="meal-group-title">${type}<span>${group.length} 份紀錄</span></div>${group.map((meal) => {
       const total = calculateMeal(meal);
       const labels = meal.items.map((item) => item.name).join("、");
-      const source = meal.items.some((item) => item.source === "ai") ? "AI 模擬估算 · 已確認" : meal.items.some((item) => item.source === "manual") ? "手動輸入" : "食物目錄";
-      return `<article class="meal-row"><div class="meal-symbol">${MEAL_ICONS[type] || "◌"}</div><div class="meal-copy"><div class="meal-name">${esc(labels || "未命名餐點")}</div><div class="meal-meta">${esc(meal.time || "時間未記錄")} · ${source}</div></div><div class="meal-kcal">${Math.round(total.calories)} <small>kcal</small></div><div class="meal-actions"><button data-action="edit-meal" data-id="${esc(meal.id)}" type="button" title="編輯餐點" aria-label="編輯餐點">✎</button><button data-action="delete-meal" data-id="${esc(meal.id)}" type="button" title="刪除餐點" aria-label="刪除餐點">×</button></div></article>`;
+      const source = meal.items.some((item) => item.source === "ai") ? "AI 影像估算 · 已確認" : meal.items.some((item) => item.source === "manual") ? "手動輸入" : "食物目錄";
+      const display = resolveRecordTime(meal, displayTimezone);
+      return `<article class="meal-row"><div class="meal-symbol">${MEAL_ICONS[type] || "◌"}</div><div class="meal-copy"><div class="meal-name">${esc(labels || "未命名餐點")}</div><div class="meal-meta">${esc(display.time || "時間未記錄")} · ${source}</div></div><div class="meal-kcal">${Math.round(total.calories)} <small>kcal</small></div><div class="meal-actions"><button data-action="edit-meal" data-id="${esc(meal.id)}" type="button" title="編輯餐點" aria-label="編輯餐點">✎</button><button data-action="delete-meal" data-id="${esc(meal.id)}" type="button" title="刪除餐點" aria-label="刪除餐點">×</button></div></article>`;
     }).join("")}</div>`;
   }).join("");
 }
@@ -180,7 +181,12 @@ function renderWorkouts(workouts) {
     host.innerHTML = `<div class="empty-state workout-empty"><span class="empty-icon">⌁</span><strong>今天還沒有活動紀錄</strong><p>任何一點活動，都是照顧自己的累積。</p><button class="text-button" data-action="add-workout">記錄一項活動 ↗</button></div>`;
     return;
   }
-  host.innerHTML = workouts.map((workout) => `<article class="workout-row"><div class="workout-symbol">${WORKOUT_ICONS[workout.activityType] || "⌁"}</div><div><div class="workout-name">${esc(workout.activityType)}</div><div class="workout-meta">${esc(workout.time || "時間未記錄")} · ${esc({ low: "輕度", medium: "中等", high: "較高" }[workout.intensity] || workout.intensity)}</div></div><div class="workout-duration">${Number(workout.durationMinutes)} 分鐘</div><div class="workout-actions"><button data-action="edit-workout" data-id="${esc(workout.id)}" type="button" title="編輯活動" aria-label="編輯活動">✎</button><button data-action="delete-workout" data-id="${esc(workout.id)}" type="button" title="刪除活動" aria-label="刪除活動">×</button></div></article>`).join("");
+  const displayTimezone = activeTimezone();
+  const sorted = sortByOccurredAt(workouts, displayTimezone);
+  host.innerHTML = sorted.map((workout) => {
+    const display = resolveRecordTime(workout, displayTimezone);
+    return `<article class="workout-row"><div class="workout-symbol">${WORKOUT_ICONS[workout.activityType] || "⌁"}</div><div><div class="workout-name">${esc(workout.activityType)}</div><div class="workout-meta">${esc(display.time || "時間未記錄")} · ${esc({ low: "輕度", medium: "中等", high: "較高" }[workout.intensity] || workout.intensity)}</div></div><div class="workout-duration">${Number(workout.durationMinutes)} 分鐘</div><div class="workout-actions"><button data-action="edit-workout" data-id="${esc(workout.id)}" type="button" title="編輯活動" aria-label="編輯活動">✎</button><button data-action="delete-workout" data-id="${esc(workout.id)}" type="button" title="刪除活動" aria-label="刪除活動">×</button></div></article>`;
+  }).join("");
 }
 
 function notify(message, kind = "success") {
@@ -196,10 +202,27 @@ function mealTypeOptions(selected) {
 }
 
 function openMealDialog(meal = null) {
-  mealDraft = meal ? structuredClone(meal) : {
-    id: makeId("meal"), mealType: "午餐", localDate: selectedDate || todayInUserTimezone(), time: timeInTimezone(),
-    items: [], source: "manual", confirmed: false,
-  };
+  if (meal) {
+    const resolved = resolveRecordTime(meal, activeTimezone());
+    mealDraft = {
+      ...structuredClone(meal),
+      timezone: resolved.timezone,
+      localDate: resolved.localDate,
+      time: resolved.time,
+    };
+  } else {
+    const timezone = activeTimezone();
+    mealDraft = {
+      id: makeId("meal"),
+      mealType: "午餐",
+      localDate: selectedDate || todayInUserTimezone(),
+      time: timeInTimezone(timezone),
+      timezone,
+      items: [],
+      source: "manual",
+      confirmed: false,
+    };
+  }
   mealTab = meal ? "search" : "photo";
   mealSearchQuery = "";
   currentImageFile = null;
@@ -215,22 +238,22 @@ function renderMealDialog() {
   const tabs = [ ["photo", "照片辨識"], ["search", "搜尋食物"], ["manual", "手動輸入"] ];
   let panel = "";
   if (mealTab === "photo") {
-    panel = `<div class="photo-drop" id="photo-drop"><input id="meal-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="選擇餐點照片" />${currentImageUrl ? `<img class="image-preview" src="${currentImageUrl}" alt="所選餐點照片預覽" />` : `<span class="upload-symbol">⌁</span><strong>選一張照片，開始整理這餐</strong><span>JPG、PNG 或 WebP · 單張小於 5 MB</span>`}<button class="button button-outline button-small" data-action="choose-photo" type="button">${currentImageUrl ? "更換照片" : "選擇照片"}</button></div><p class="photo-note">照片只用於本機模擬辨識，不會上傳或保存。辨識項目是示範候選，請依實際餐點調整。</p><div id="ai-status" aria-live="polite"></div><div class="ai-action-row"><p class="muted">辨識結果不會自動加入紀錄。</p><button id="run-recognition" class="button button-dark button-small" type="button" ${currentImageFile ? "" : "disabled"}>✳ 模擬影像辨識</button></div>`;
+    panel = `<div class="photo-drop" id="photo-drop"><input id="meal-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="選擇餐點照片" />${currentImageUrl ? `<img class="image-preview" src="${currentImageUrl}" alt="所選餐點照片預覽" />` : `<span class="upload-symbol">⌁</span><strong>選一張照片，開始整理這餐</strong><span>JPG、PNG 或 WebP · 單張小於 5 MB</span>`}<button class="button button-outline button-small" data-action="choose-photo" type="button">${currentImageUrl ? "更換照片" : "選擇照片"}</button></div><p class="photo-note">照片會傳送至 Google Gemini 進行辨識。辨識結果為估算候選，請依實際餐點調整。</p><div id="ai-status" aria-live="polite"></div><div class="ai-action-row"><p class="muted">辨識結果不會自動加入紀錄。</p><button id="run-recognition" class="button button-dark button-small" type="button" ${currentImageFile ? "" : "disabled"}>✳ AI 影像辨識</button></div>`;
   } else if (mealTab === "search") {
-    panel = `<label class="search-box"><span>⌕</span><input id="food-search" type="search" value="${esc(mealSearchQuery)}" placeholder="搜尋常見食物，例如：雞蛋、地瓜" autocomplete="off" /></label><div id="food-results" class="food-results">${renderFoodResults(searchFoods(mealSearchQuery))}</div><p class="photo-note">目錄營養數值為課程展示用示範資料，正式使用前需以有來源的資料取代。</p>`;
+    panel = `<label class="search-box"><span>⌕</span><input id="food-search" type="search" value="${esc(mealSearchQuery)}" placeholder="搜尋常見食物，例如：雞蛋、地瓜" autocomplete="off" /></label><div id="food-results" class="food-results">${renderFoodResults(searchFoods(mealSearchQuery))}</div><p class="photo-note">標示「食藥署資料庫」的食物，數值取自衛福部食藥署食品營養成分資料庫（資料集更新日 2026-10-05），多為生重或乾重；標示「示範資料」的項目尚未核實。</p>`;
   } else {
     panel = `<form id="manual-food-form"><div class="manual-grid"><label class="field"><span>食物名稱</span><input name="name" maxlength="60" required placeholder="例如：家常燉蔬菜" /></label><label class="field"><span>份量</span><div class="input-unit"><input class="amount-unit-value" name="amount" type="number" min="0.1" max="10000" step="0.1" value="1" required /><select class="unit-select" name="unit" aria-label="手動食物份量單位">${MANUAL_UNIT_OPTIONS.map((unit) => `<option value="${unit}" ${unit === "份" ? "selected" : ""}>${unit}</option>`).join("")}</select></div></label><label class="field"><span>熱量</span><div class="input-unit"><input name="calories" type="number" min="0" max="10000" step="0.1" value="0" required /><span>kcal</span></div></label><label class="field"><span>蛋白質</span><div class="input-unit"><input name="protein" type="number" min="0" max="1000" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>碳水化合物</span><div class="input-unit"><input name="carbs" type="number" min="0" max="1500" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>脂肪</span><div class="input-unit"><input name="fat" type="number" min="0" max="500" step="0.1" value="0" required /><span>g</span></div></label></div><div class="form-actions"><button class="button button-outline button-small" type="submit">加入手動食物 <span>＋</span></button><span class="muted">營養值以所選單位與份量為基準，不會自動換算。</span></div></form>`;
   }
-  mealDialogContent.innerHTML = `<div class="dialog-title-row"><div><span class="eyebrow">${isEdit ? "EDIT YOUR MEAL" : "ADD A MEAL"}</span><h2 id="meal-dialog-title">${isEdit ? "編輯餐點" : "記下一餐"}</h2><p>先整理餐點內容，確認後才會加入每日紀錄。</p></div><span class="demo-service-tag">前端模擬服務</span></div><div class="meal-meta-form"><label class="field compact"><span>餐別</span><select id="draft-meal-type">${mealTypeOptions(mealDraft.mealType)}</select></label><label class="field compact"><span>用餐日期</span><input id="draft-meal-date" type="date" value="${esc(mealDraft.localDate)}" required /></label><label class="field compact"><span>時間</span><input id="draft-meal-time" type="time" value="${esc(mealDraft.time)}" required /></label></div><div class="meal-tabs" role="tablist" aria-label="新增食物方式">${tabs.map(([key, label]) => `<button class="meal-tab ${mealTab === key ? "active" : ""}" role="tab" aria-selected="${mealTab === key}" data-meal-tab="${key}" type="button">${label}</button>`).join("")}</div><div class="meal-tab-panel">${panel}</div><section class="draft-section"><div class="draft-header"><strong>這餐的食物 <span class="count-badge">${mealDraft.items.length}</span></strong><span>修改份量會同步更新營養值</span></div><div class="draft-list">${renderDraftRows()}</div>${mealDraft.items.length ? `<div class="draft-totals"><span>熱量 <strong>${Math.round(calculateMeal(mealDraft).calories)} kcal</strong></span><span>蛋白質 <strong>${calculateMeal(mealDraft).protein.toFixed(1)} g</strong></span><span>碳水 <strong>${calculateMeal(mealDraft).carbs.toFixed(1)} g</strong></span><span>脂肪 <strong>${calculateMeal(mealDraft).fat.toFixed(1)} g</strong></span></div>` : ""}</section><div class="dialog-actions"><button class="button button-quiet button-small" data-action="cancel-meal" type="button">取消</button><div class="dialog-actions-right">${isEdit ? `<button class="button button-danger button-small" data-action="delete-meal-from-dialog" type="button">刪除餐點</button>` : ""}<button class="button button-dark button-small" data-action="save-meal" type="button" ${mealDraft.items.length ? "" : "disabled"}>${isEdit ? "儲存變更" : "確認並加入"} <span>↗</span></button></div></div>`;
+  mealDialogContent.innerHTML = `<div class="dialog-title-row"><div><span class="eyebrow">${isEdit ? "EDIT YOUR MEAL" : "ADD A MEAL"}</span><h2 id="meal-dialog-title">${isEdit ? "編輯餐點" : "記下一餐"}</h2><p>先整理餐點內容，確認後才會加入每日紀錄。</p></div><span class="demo-service-tag">Gemini 影像辨識</span></div><div class="meal-meta-form"><label class="field compact"><span>餐別</span><select id="draft-meal-type">${mealTypeOptions(mealDraft.mealType)}</select></label><label class="field compact"><span>用餐日期</span><input id="draft-meal-date" type="date" value="${esc(mealDraft.localDate)}" required /></label><label class="field compact"><span>時間</span><input id="draft-meal-time" type="time" value="${esc(mealDraft.time)}" required /></label></div><div class="meal-tabs" role="tablist" aria-label="新增食物方式">${tabs.map(([key, label]) => `<button class="meal-tab ${mealTab === key ? "active" : ""}" role="tab" aria-selected="${mealTab === key}" data-meal-tab="${key}" type="button">${label}</button>`).join("")}</div><div class="meal-tab-panel">${panel}</div><section class="draft-section"><div class="draft-header"><strong>這餐的食物 <span class="count-badge">${mealDraft.items.length}</span></strong><span>修改份量會同步更新營養值</span></div><div class="draft-list">${renderDraftRows()}</div>${mealDraft.items.length ? `<div class="draft-totals"><span>熱量 <strong>${Math.round(calculateMeal(mealDraft).calories)} kcal</strong></span><span>蛋白質 <strong>${calculateMeal(mealDraft).protein.toFixed(1)} g</strong></span><span>碳水 <strong>${calculateMeal(mealDraft).carbs.toFixed(1)} g</strong></span><span>脂肪 <strong>${calculateMeal(mealDraft).fat.toFixed(1)} g</strong></span></div>` : ""}</section><div class="dialog-actions"><button class="button button-quiet button-small" data-action="cancel-meal" type="button">取消</button><div class="dialog-actions-right">${isEdit ? `<button class="button button-danger button-small" data-action="delete-meal-from-dialog" type="button">刪除餐點</button>` : ""}<button class="button button-dark button-small" data-action="save-meal" type="button" ${mealDraft.items.length ? "" : "disabled"}>${isEdit ? "儲存變更" : "確認並加入"} <span>↗</span></button></div></div>`;
 }
 
 function renderFoodResults(foods) {
   if (!foods.length) return `<div class="draft-empty">找不到相符項目。你可以改用手動輸入。</div>`;
-  return foods.map((food) => `<button class="food-result" data-action="add-catalog-food" data-food-id="${esc(food.id)}" type="button"><span><strong>${esc(food.name)}</strong><small>${esc(food.category)} · 每 ${food.baseAmount} ${esc(food.unit)} · 示範營養資料</small></span><span class="food-energy">${food.calories} kcal</span></button>`).join("");
+  return foods.map((food) => `<button class="food-result" data-action="add-catalog-food" data-food-id="${esc(food.id)}" type="button"><span><strong>${esc(food.name)}</strong><small>${esc(food.category)} · 每 ${food.baseAmount} ${esc(food.unit)} · ${food.verified ? "食藥署資料庫" : "示範資料（未核實）"}</small></span><span class="food-energy">${food.calories} kcal</span></button>`).join("");
 }
 
 function renderDraftRows() {
-  if (!mealDraft.items.length) return `<div class="draft-empty">尚未加入食物。可搜尋目錄、手動輸入，或使用照片辨識模擬。</div>`;
+  if (!mealDraft.items.length) return `<div class="draft-empty">尚未加入食物。可搜尋目錄、手動輸入，或使用照片辨識。</div>`;
   return mealDraft.items.map((item, index) => {
     const linkedFood = getFoodById(item.foodId);
     const totals = calculateItem(item);
@@ -284,9 +307,15 @@ async function saveCurrentMeal() {
     notify("更改單位後，請依新單位重新輸入該食物的熱量與三大營養素。", "error");
     return;
   }
+  const timeFields = buildRecordTimeFields(
+    mealDraft.localDate,
+    mealDraft.time,
+    mealDraft.timezone || activeTimezone(),
+  );
   mealDraft.items = mealDraft.items.map((item) => ({ ...item, name: item.name.trim(), amount: Number(item.amount) }));
   mealDraft.source = mealDraft.items.some((item) => item.source === "ai") ? "ai" : mealDraft.items.some((item) => item.source === "manual") ? "manual" : "search";
-  mealDraft.eatenAt = `${mealDraft.localDate}T${mealDraft.time}:00`;
+  Object.assign(mealDraft, timeFields);
+  mealDraft.eatenAt = `${timeFields.localDate}T${timeFields.time}:00`;
   await saveMeal(session.uid, mealDraft);
   userState = await loadUserState(session.uid);
   selectedDate = mealDraft.localDate;
@@ -310,11 +339,11 @@ function setMealTab(tab) {
   renderMealDialog();
 }
 
-async function runMockRecognition(button) {
+async function runRecognition(button) {
   if (!currentImageFile || !syncDraftFromDialog()) return notify("請先選擇照片並確認餐點時間。", "error");
   const status = $("#ai-status");
   button.disabled = true;
-  status.innerHTML = `<div class="ai-loading"><i class="spinner"></i><span>正在整理照片中的餐點候選…</span></div>`;
+  status.innerHTML = `<div class="ai-loading"><i class="spinner"></i><span>正在透過 Google Gemini 辨識照片中的餐點…</span></div>`;
   try {
     const preparedImage = await compressImage(currentImageFile);
     const result = await recognizeMealImage(preparedImage);
@@ -323,15 +352,36 @@ async function runMockRecognition(button) {
     renderMealDialog();
     $("#ai-status").innerHTML = `<p class="photo-note">${esc(result.note)}</p>`;
   } catch (error) {
-    status.innerHTML = `<p class="form-error">${esc(error.message || "模擬辨識失敗")} 你仍可搜尋或手動輸入。</p>`;
+    status.innerHTML = `<p class="form-error">${esc(error.message || "影像辨識失敗")} 你仍可搜尋或手動輸入。</p>`;
     button.disabled = false;
   }
 }
 
 function openWorkoutDialog(workout = null) {
   const editing = Boolean(workout);
-  const record = workout || { id: makeId("workout"), activityType: "戶外健走", localDate: selectedDate || todayInUserTimezone(), time: timeInTimezone(), durationMinutes: "", intensity: "medium", note: "" };
-  workoutDialogContent.innerHTML = `<span class="eyebrow">${editing ? "EDIT ACTIVITY" : "A MOMENT OF MOVEMENT"}</span><h2 class="workout-dialog-title" id="workout-dialog-title">${editing ? "編輯活動紀錄" : "記錄一項活動"}</h2><p class="workout-subtitle">記下活動本身，不計算運動消耗熱量。</p><form id="workout-form" class="workout-form" data-id="${esc(record.id)}"><label class="field"><span>活動類型</span><select name="activityType" required>${WORKOUT_TYPES.map((type) => `<option value="${type}" ${record.activityType === type ? "selected" : ""}>${type}</option>`).join("")}</select></label><label class="field"><span>日期</span><input name="localDate" type="date" value="${esc(record.localDate)}" required /></label><label class="field"><span>開始時間</span><input name="time" type="time" value="${esc(record.time || "")}" required /></label><label class="field"><span>持續時間</span><div class="input-unit"><input name="durationMinutes" type="number" min="1" max="1440" step="1" value="${esc(record.durationMinutes)}" required placeholder="例如 30" /><span>分鐘</span></div></label><label class="field"><span>活動強度</span><select name="intensity" required><option value="low" ${record.intensity === "low" ? "selected" : ""}>輕度</option><option value="medium" ${record.intensity === "medium" ? "selected" : ""}>中等</option><option value="high" ${record.intensity === "high" ? "selected" : ""}>較高</option></select></label><label class="field"><span>備註（選填）</span><input name="note" maxlength="120" value="${esc(record.note || "")}" placeholder="例如：河濱步道" /></label><div class="workout-form-actions"><button class="button button-dark button-small" type="submit">${editing ? "儲存變更" : "儲存活動"} ↗</button></div></form>`;
+  let record;
+  if (workout) {
+    const resolved = resolveRecordTime(workout, activeTimezone());
+    record = {
+      ...workout,
+      timezone: resolved.timezone,
+      localDate: resolved.localDate,
+      time: resolved.time,
+    };
+  } else {
+    const timezone = activeTimezone();
+    record = {
+      id: makeId("workout"),
+      activityType: "戶外健走",
+      localDate: selectedDate || todayInUserTimezone(),
+      time: timeInTimezone(timezone),
+      timezone,
+      durationMinutes: "",
+      intensity: "medium",
+      note: "",
+    };
+  }
+  workoutDialogContent.innerHTML = `<span class="eyebrow">${editing ? "EDIT ACTIVITY" : "A MOMENT OF MOVEMENT"}</span><h2 class="workout-dialog-title" id="workout-dialog-title">${editing ? "編輯活動紀錄" : "記錄一項活動"}</h2><p class="workout-subtitle">記下活動本身，不計算運動消耗熱量。</p><form id="workout-form" class="workout-form" data-id="${esc(record.id)}" data-timezone="${esc(record.timezone)}"><label class="field"><span>活動類型</span><select name="activityType" required>${WORKOUT_TYPES.map((type) => `<option value="${type}" ${record.activityType === type ? "selected" : ""}>${type}</option>`).join("")}</select></label><label class="field"><span>日期</span><input name="localDate" type="date" value="${esc(record.localDate)}" required /></label><label class="field"><span>開始時間</span><input name="time" type="time" value="${esc(record.time || "")}" required /></label><label class="field"><span>持續時間</span><div class="input-unit"><input name="durationMinutes" type="number" min="1" max="1440" step="1" value="${esc(record.durationMinutes)}" required placeholder="例如 30" /><span>分鐘</span></div></label><label class="field"><span>活動強度</span><select name="intensity" required><option value="low" ${record.intensity === "low" ? "selected" : ""}>輕度</option><option value="medium" ${record.intensity === "medium" ? "selected" : ""}>中等</option><option value="high" ${record.intensity === "high" ? "selected" : ""}>較高</option></select></label><label class="field"><span>備註（選填）</span><input name="note" maxlength="120" value="${esc(record.note || "")}" placeholder="例如：河濱步道" /></label><div class="workout-form-actions"><button class="button button-dark button-small" type="submit">${editing ? "儲存變更" : "儲存活動"} ↗</button></div></form>`;
   if (!workoutDialog.open) workoutDialog.showModal();
 }
 
@@ -391,7 +441,7 @@ async function handleClick(event) {
   }
   if (target.matches("[data-meal-tab]")) return setMealTab(target.dataset.mealTab);
   if (target.dataset.action === "choose-photo") return $("#meal-photo")?.click();
-  if (target.id === "run-recognition") return runMockRecognition(target);
+  if (target.id === "run-recognition") return runRecognition(target);
   if (target.dataset.action === "add-catalog-food") {
     const valid = syncDraftFromDialog();
     if (!valid) return notify("請先修正餐點日期與時間。", "error");
@@ -554,7 +604,22 @@ async function handleSubmit(event) {
     const data = new FormData(form);
     const durationMinutes = Number(data.get("durationMinutes"));
     if (!(durationMinutes > 0) || durationMinutes > 1440) return notify("活動時間需介於 1 至 1440 分鐘。", "error");
-    const workout = { id: form.dataset.id, activityType: String(data.get("activityType")), localDate: String(data.get("localDate")), time: String(data.get("time")), durationMinutes, intensity: String(data.get("intensity")), note: String(data.get("note") || "").trim() };
+    const existing = userState.workouts.find((item) => item.id === form.dataset.id);
+    const recordTimezone = form.dataset.timezone || existing?.timezone || activeTimezone();
+    const timeFields = buildRecordTimeFields(
+      String(data.get("localDate")),
+      String(data.get("time")),
+      recordTimezone,
+    );
+    const workout = {
+      ...(existing?.createdAt ? { createdAt: existing.createdAt } : {}),
+      id: form.dataset.id,
+      activityType: String(data.get("activityType")),
+      ...timeFields,
+      durationMinutes,
+      intensity: String(data.get("intensity")),
+      note: String(data.get("note") || "").trim(),
+    };
     await saveWorkout(session.uid, workout);
     userState = await loadUserState(session.uid);
     selectedDate = workout.localDate;
@@ -598,3 +663,4 @@ $("#profile-form").addEventListener("input", () => { $("#profile-saved").textCon
 observeAuthState((firebaseUser) => {
   void setScreen(firebaseUser).catch(showAppError);
 });
+

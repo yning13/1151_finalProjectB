@@ -4,12 +4,18 @@ rules_version = '2';
 // users/{uid}: profile, displayName, email, updatedAt.
 //   profile: displayName (1-32 chars), timezone (supported zone),
 //   dailyTargets (calories 1-10000, protein 1-1000, carbs 1-1500, fat 1-500).
-// users/{uid}/meals/{mealId}: id, mealType, localDate, time, items (1-30),
-//   source, confirmed, eatenAt, createdAt, updatedAt.
-// users/{uid}/workouts/{workoutId}: id, activityType, localDate, time,
-//   durationMinutes (1-1440), intensity, note (0-120 chars), timestamps.
+// users/{uid}/meals/{mealId}: id, mealType, localDate, time, occurredAt, timezone,
+//   items (1-30), source, confirmed, eatenAt, createdAt, updatedAt.
+// users/{uid}/workouts/{workoutId}: id, activityType, localDate, time, occurredAt,
+//   timezone, durationMinutes (1-1440), intensity, note (0-120 chars), timestamps.
 // users/{uid}/dailySummaries/{date}: backend-only aggregate written by Functions.
 // All data is private to the UID in the path. Documents are never public.
+//
+// Consistency limitations of Firestore Security Rules:
+// - Rules cannot perform IANA timezone / DST conversions, so they CANNOT verify
+//   that localDate and time match occurredAt in the given timezone.
+// - Rules only validate field types, formats, allowed timezone values, and
+//   eatenAt == localDate + 'T' + time + ':00'.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -41,6 +47,10 @@ service cloud.firestore {
       return value is string && value.matches('^\\d{2}:\\d{2}$');
     }
 
+    function validTimezone(value) {
+      return value in ['Asia/Taipei', 'Asia/Tokyo', 'America/Los_Angeles', 'UTC'];
+    }
+
     function validProfile(profile) {
       return profile is map
         && profile.keys().hasAll(['displayName', 'timezone', 'dailyTargets'])
@@ -48,7 +58,7 @@ service cloud.firestore {
         && profile.displayName is string
         && profile.displayName.size() >= 1
         && profile.displayName.size() <= 32
-        && profile.timezone in ['Asia/Taipei', 'Asia/Tokyo', 'America/Los_Angeles', 'UTC']
+        && validTimezone(profile.timezone)
         && profile.dailyTargets is map
         && profile.dailyTargets.keys().hasAll(['calories', 'protein', 'carbs', 'fat'])
         && profile.dailyTargets.keys().hasOnly(['calories', 'protein', 'carbs', 'fat'])
@@ -76,19 +86,22 @@ service cloud.firestore {
 
     function validMeal(uid, mealId) {
       return request.resource.data.keys().hasAll([
-          'id', 'mealType', 'localDate', 'time', 'items', 'source',
-          'confirmed', 'eatenAt', 'createdAt', 'updatedAt'
+          'id', 'mealType', 'localDate', 'time', 'occurredAt', 'timezone',
+          'items', 'source', 'confirmed', 'eatenAt', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasOnly([
-          'id', 'mealType', 'localDate', 'time', 'items', 'source',
-          'confirmed', 'eatenAt', 'createdAt', 'updatedAt'
+          'id', 'mealType', 'localDate', 'time', 'occurredAt', 'timezone',
+          'items', 'source', 'confirmed', 'eatenAt', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.id == mealId
         && request.resource.data.mealType in ['早餐', '午餐', '晚餐', '點心']
         && validDate(request.resource.data.localDate)
         && validTime(request.resource.data.time)
+        && request.resource.data.occurredAt is timestamp
+        && validTimezone(request.resource.data.timezone)
         && request.resource.data.eatenAt is string
         && request.resource.data.eatenAt.size() == 19
+        && request.resource.data.eatenAt == request.resource.data.localDate + 'T' + request.resource.data.time + ':00'
         && request.resource.data.items is list
         && request.resource.data.items.size() >= 1
         && request.resource.data.items.size() <= 30
@@ -101,12 +114,12 @@ service cloud.firestore {
 
     function validWorkout(uid, workoutId) {
       return request.resource.data.keys().hasAll([
-          'id', 'activityType', 'localDate', 'time', 'durationMinutes',
-          'intensity', 'note', 'createdAt', 'updatedAt'
+          'id', 'activityType', 'localDate', 'time', 'occurredAt', 'timezone',
+          'durationMinutes', 'intensity', 'note', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasOnly([
-          'id', 'activityType', 'localDate', 'time', 'durationMinutes',
-          'intensity', 'note', 'createdAt', 'updatedAt'
+          'id', 'activityType', 'localDate', 'time', 'occurredAt', 'timezone',
+          'durationMinutes', 'intensity', 'note', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.id == workoutId
         && request.resource.data.activityType in [
@@ -114,6 +127,8 @@ service cloud.firestore {
         ]
         && validDate(request.resource.data.localDate)
         && validTime(request.resource.data.time)
+        && request.resource.data.occurredAt is timestamp
+        && validTimezone(request.resource.data.timezone)
         && request.resource.data.durationMinutes is number
         && request.resource.data.durationMinutes >= 1
         && request.resource.data.durationMinutes <= 1440
@@ -162,3 +177,4 @@ service cloud.firestore {
     }
   }
 }
+
