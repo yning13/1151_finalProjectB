@@ -2,3 +2,6 @@ node_modules/
 .firebase/
 firebase-debug.log
 firestore-debug.log
+20_2.csv
+foods_filtered.csv
+.DS_Store
