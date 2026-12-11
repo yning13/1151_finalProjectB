@@ -2,7 +2,9 @@ import { FOOD_CATALOG, getFoodById } from "./food-catalog.js";
 import { makeCatalogItem } from "./domain.js";
 import { GEMINI_MODEL, getGeminiApiKey } from "./gemini-config.js";
 
-const DEFAULT_TIMEOUT_MS = 20_000;
+const DEFAULT_TIMEOUT_MS = 45_000;
+// 主模型暫時過載（HTTP 503/500）時，依序改試的備援模型。
+const FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite"];
 const MAX_REASONABLE_AMOUNT = 10_000;
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -111,8 +113,6 @@ export async function recognizeMealImage(file, options = {}) {
   }
 
   const base64Data = await fileToBase64(file);
-  const endpoint = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
-
   const payload = {
     contents: [
       {
@@ -133,27 +133,31 @@ export async function recognizeMealImage(file, options = {}) {
     },
   };
 
-  const controller = new AbortController();
-  const timerId = setTimeout(() => controller.abort(), timeoutMs);
-
+  const candidates = options.model ? [model] : [model, ...FALLBACK_MODELS.filter((name) => name !== model)];
   let response;
-  try {
-    response = await fetchImpl(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if (error?.name === "AbortError") {
-      throw new Error("辨識逾時（超過 20 秒），請稍後再試或改用手動搜尋。");
+  for (const candidate of candidates) {
+    const endpoint = `${GEMINI_API_BASE}/${encodeURIComponent(candidate)}:generateContent`;
+    const controller = new AbortController();
+    const timerId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        throw new Error("辨識逾時（超過 45 秒），請稍後再試或改用手動搜尋。");
+      }
+      throw new Error("網路連線失敗，無法連線至 Google Gemini，請檢查網路狀態後再試。");
+    } finally {
+      clearTimeout(timerId);
     }
-    throw new Error("網路連線失敗，無法連線至 Google Gemini，請檢查網路狀態後再試。");
-  } finally {
-    clearTimeout(timerId);
+    if (response.status !== 503 && response.status !== 500) break;
   }
 
   if (!response.ok) {

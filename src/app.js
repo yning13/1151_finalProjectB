@@ -137,8 +137,72 @@ function renderDashboard() {
   $("#calorie-track-fill").style.width = `${Math.min(percent, 100)}%`;
   $("#calorie-track-fill").setAttribute("aria-label", calorieTarget ? `已完成 ${percent}%` : "尚未設定每日目標");
   renderMacros(summary.nutrients, targets);
+  renderCalorieTrend(selectedDate, Number(targets.calories) || 0);
   renderMeals(summary.meals);
   renderWorkouts(summary.workouts);
+}
+
+function renderCalorieTrend(endDate, calorieTarget) {
+  const host = $("#calorie-trend-chart");
+  const mealsByDate = new Map();
+
+  // Match the dashboard's confirmed-meal rule and group strictly by the stored localDate.
+  for (const meal of userState.meals || []) {
+    if (meal.confirmed !== true || !/^\d{4}-\d{2}-\d{2}$/.test(meal.localDate || "")) continue;
+    const calories = calculateMeal(meal).calories;
+    mealsByDate.set(meal.localDate, (mealsByDate.get(meal.localDate) || 0) + calories);
+  }
+
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const localDate = shiftLocalDate(endDate, index - 6);
+    return {
+      localDate,
+      calories: mealsByDate.get(localDate) || 0,
+      hasRecords: mealsByDate.has(localDate),
+      label: String(Number(localDate.slice(8))),
+    };
+  });
+
+  const maxCalories = Math.max(500, calorieTarget, ...days.map((day) => day.calories));
+  const axisMax = Math.ceil(maxCalories / 500) * 500;
+  const width = Math.max(300, Math.min(720, Math.floor(host.clientWidth || 310)));
+  const wide = width > 420;
+  const chart = { width, height: wide ? 250 : 218, left: 44, right: width - 8, top: 22, bottom: wide ? 200 : 166 };
+  const plotHeight = chart.bottom - chart.top;
+  const plotWidth = chart.right - chart.left;
+  const yFor = (value) => chart.bottom - (value / axisMax) * plotHeight;
+  const slotWidth = plotWidth / days.length;
+  const barWidth = Math.min(21, slotWidth * 0.58);
+  const ticks = [0, axisMax / 2, axisMax];
+
+  const grid = ticks.map((value) => {
+    const y = yFor(value);
+    return `<g><line x1="${chart.left}" y1="${y}" x2="${chart.right}" y2="${y}" stroke="#e3e8e0" stroke-width="1" /><text x="${chart.left - 7}" y="${y + 5}" text-anchor="end" fill="#536158" font-size="14">${Math.round(value).toLocaleString("zh-TW")}</text></g>`;
+  }).join("");
+
+  const bars = days.map((day, index) => {
+    const center = chart.left + slotWidth * (index + 0.5);
+    const barX = center - barWidth / 2;
+    const valueY = yFor(day.calories);
+    const barHeight = Math.max(0, chart.bottom - valueY);
+    const emptyColumn = `<rect x="${barX}" y="${chart.top}" width="${barWidth}" height="${plotHeight}" rx="4" fill="#f1f3ee" stroke="#cbd5cb" stroke-width="1" />`;
+    const valueBar = day.hasRecords && barHeight > 0
+      ? `<rect x="${barX}" y="${valueY}" width="${barWidth}" height="${barHeight}" rx="4" fill="#34594c" />`
+      : "";
+    const valueLabel = day.hasRecords
+      ? `<text x="${center}" y="${Math.max(chart.top + 13, valueY - 7)}" text-anchor="middle" fill="#263f35" font-size="14" font-weight="700">${Math.round(day.calories).toLocaleString("zh-TW")}</text>`
+      : "";
+    const dateLabel = `<text x="${center}" y="${chart.bottom + 23}" text-anchor="middle" fill="#536158" font-size="14" font-weight="600">${esc(day.label)}</text>`;
+    const title = `<title>${esc(day.localDate)}：${day.hasRecords ? `${Math.round(day.calories).toLocaleString("zh-TW")} kcal` : "沒有餐點紀錄"}</title>`;
+    return `<g>${title}${emptyColumn}${valueBar}${valueLabel}${dateLabel}</g>`;
+  }).join("");
+
+  const goalLine = calorieTarget > 0
+    ? `<g><line x1="${chart.left}" y1="${yFor(calorieTarget)}" x2="${chart.right}" y2="${yFor(calorieTarget)}" stroke="#b45f45" stroke-width="2" stroke-dasharray="6 4" /><text x="${chart.left + 4}" y="${Math.max(chart.top + 13, yFor(calorieTarget) - 6)}" text-anchor="start" fill="#934b36" font-size="14" font-weight="700" paint-order="stroke" stroke="#fffefa" stroke-width="4" stroke-linejoin="round">目標 ${Math.round(calorieTarget).toLocaleString("zh-TW")}</text></g>`
+    : "";
+
+  host.innerHTML = `<svg style="display:block; width:100%; max-width:${width}px; height:auto; margin:0 auto; overflow:visible; font-family:inherit;" viewBox="0 0 ${chart.width} ${chart.height}" role="img" aria-labelledby="trend-svg-title trend-svg-desc" xmlns="http://www.w3.org/2000/svg"><title id="trend-svg-title">近 7 天熱量趨勢</title><desc id="trend-svg-desc">${days.map((day) => `${day.localDate} ${day.hasRecords ? `${Math.round(day.calories)} 大卡` : "無紀錄"}`).join("；")}${calorieTarget > 0 ? `；每日目標 ${Math.round(calorieTarget)} 大卡` : "；尚未設定每日目標"}</desc>${grid}${bars}${goalLine}</svg>`;
+  $("#calorie-trend-period").textContent = `${formatDateLabel(days[0].localDate, { month: "numeric", day: "numeric" })} – ${formatDateLabel(days[6].localDate, { month: "numeric", day: "numeric" })}`;
 }
 
 function renderMacros(consumed, targets) {
@@ -240,7 +304,7 @@ function renderMealDialog() {
   if (mealTab === "photo") {
     panel = `<div class="photo-drop" id="photo-drop"><input id="meal-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="選擇餐點照片" />${currentImageUrl ? `<img class="image-preview" src="${currentImageUrl}" alt="所選餐點照片預覽" />` : `<span class="upload-symbol">⌁</span><strong>選一張照片，開始整理這餐</strong><span>JPG、PNG 或 WebP · 單張小於 5 MB</span>`}<button class="button button-outline button-small" data-action="choose-photo" type="button">${currentImageUrl ? "更換照片" : "選擇照片"}</button></div><p class="photo-note">照片會傳送至 Google Gemini 進行辨識。辨識結果為估算候選，請依實際餐點調整。</p><div id="ai-status" aria-live="polite"></div><div class="ai-action-row"><p class="muted">辨識結果不會自動加入紀錄。</p><button id="run-recognition" class="button button-dark button-small" type="button" ${currentImageFile ? "" : "disabled"}>✳ AI 影像辨識</button></div>`;
   } else if (mealTab === "search") {
-    panel = `<label class="search-box"><span>⌕</span><input id="food-search" type="search" value="${esc(mealSearchQuery)}" placeholder="搜尋常見食物，例如：雞蛋、地瓜" autocomplete="off" /></label><div id="food-results" class="food-results">${renderFoodResults(searchFoods(mealSearchQuery))}</div><p class="photo-note">標示「食藥署資料庫」的食物，數值取自衛福部食藥署食品營養成分資料庫（資料集更新日 2026-10-05），多為生重或乾重；標示「示範資料」的項目尚未核實。</p>`;
+    panel = `<label class="search-box"><span>⌕</span><input id="food-search" type="search" value="${esc(mealSearchQuery)}" placeholder="搜尋常見食物，例如：雞蛋、地瓜" autocomplete="off" /></label><div id="food-results" class="food-results">${renderFoodResults(searchFoods(mealSearchQuery))}</div><p class="photo-note">標示「食藥署資料庫」的食物，數值取自衛福部食藥署食品營養成分資料庫（資料集更新日 2026-10-05），多為生重或乾重。</p>`;
   } else {
     panel = `<form id="manual-food-form"><div class="manual-grid"><label class="field"><span>食物名稱</span><input name="name" maxlength="60" required placeholder="例如：家常燉蔬菜" /></label><label class="field"><span>份量</span><div class="input-unit"><input class="amount-unit-value" name="amount" type="number" min="0.1" max="10000" step="0.1" value="1" required /><select class="unit-select" name="unit" aria-label="手動食物份量單位">${MANUAL_UNIT_OPTIONS.map((unit) => `<option value="${unit}" ${unit === "份" ? "selected" : ""}>${unit}</option>`).join("")}</select></div></label><label class="field"><span>熱量</span><div class="input-unit"><input name="calories" type="number" min="0" max="10000" step="0.1" value="0" required /><span>kcal</span></div></label><label class="field"><span>蛋白質</span><div class="input-unit"><input name="protein" type="number" min="0" max="1000" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>碳水化合物</span><div class="input-unit"><input name="carbs" type="number" min="0" max="1500" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>脂肪</span><div class="input-unit"><input name="fat" type="number" min="0" max="500" step="0.1" value="0" required /><span>g</span></div></label></div><div class="form-actions"><button class="button button-outline button-small" type="submit">加入手動食物 <span>＋</span></button><span class="muted">營養值以所選單位與份量為基準，不會自動換算。</span></div></form>`;
   }
@@ -641,6 +705,12 @@ function showAppError(error) {
   if (error?.code === "auth/popup-closed-by-user") return;
   notify(error?.message || "操作失敗，請稍後再試。", "error");
 }
+
+let trendResizeTimer = null;
+window.addEventListener("resize", () => {
+  window.clearTimeout(trendResizeTimer);
+  trendResizeTimer = window.setTimeout(() => { if (session && userState) renderCalorieTrend(selectedDate, Number(userState.profile?.dailyTargets?.calories) || 0); }, 200);
+});
 
 document.addEventListener("click", (event) => { void handleClick(event).catch(showAppError); });
 document.addEventListener("change", handleChange);
