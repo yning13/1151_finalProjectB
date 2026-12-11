@@ -1,4 +1,4 @@
-# 日常養成｜飲食與運動紀錄
+# 食光簿｜飲食與運動紀錄
 
 **展示網站：** https://yning13.github.io/1151_finalProjectB/
 

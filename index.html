@@ -5,7 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f4ee" />
     <meta name="description" content="以簡單、可修正的方式記錄飲食與運動。" />
-    <title>日常養成｜飲食與運動紀錄</title>
+    <title>食光簿｜飲食與運動紀錄</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/favicon-64.png" type="image/png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link rel="stylesheet" href="./styles.css" />
     <script type="importmap">
       {
@@ -28,7 +31,7 @@
         <div class="art-stamp">Nº 01<br /><small>YOUR DAILY<br />RITUAL</small></div>
       </div>
       <div class="login-panel">
-        <div class="brand brand-login"><span class="brand-mark">日</span><span>日常養成</span></div>
+        <div class="brand brand-login"><span class="brand-mark">食</span><span>食光簿</span></div>
         <div class="login-content">
           <span class="eyebrow">WELCOME TO YOUR WELLNESS JOURNAL</span>
           <h1 id="login-title">讓照顧自己，<br />成為日常。</h1>
@@ -46,7 +49,7 @@
 
     <div id="app-view" class="app-shell" hidden>
       <aside class="sidebar" id="sidebar">
-        <a class="brand" href="#today" aria-label="日常養成首頁"><span class="brand-mark">日</span><span>日常養成</span></a>
+        <a class="brand" href="#today" aria-label="食光簿首頁"><span class="brand-mark">食</span><span>食光簿</span></a>
         <div class="sidebar-caption">我的日常</div>
         <nav class="main-nav" aria-label="主要導覽">
           <button class="nav-link active" data-page="today" title="今日總覽" type="button"><span class="nav-icon">◷</span> 今日總覽</button>
@@ -97,8 +100,22 @@
               <div id="workout-list" class="workout-list"></div>
               <div class="movement-footer"><span>運動紀錄與飲食攝取分開呈現</span><span class="movement-flower">✳</span></div>
             </section>
+
+            <section class="card" style="grid-column:1 / -1; padding:21px 24px 17px; min-width:0;" aria-labelledby="calorie-trend-title">
+              <div class="section-heading">
+                <div><span class="eyebrow">YOUR WEEKLY OVERVIEW</span><h2 id="calorie-trend-title">近 7 天熱量趨勢</h2></div>
+                <span id="calorie-trend-period" style="color:#59675e; font-size:13px; white-space:nowrap;">最近 7 天</span>
+              </div>
+              <div id="calorie-trend-chart" style="width:100%; min-width:0; margin-top:12px;" role="img" aria-label="近七天每日熱量長條圖，並顯示每日目標熱量">
+                <p class="trend-fallback">載入熱量趨勢中…</p>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:18px; align-items:center; padding:0 4px; color:#46564c; font-size:13px;" aria-label="圖表圖例">
+                <span style="display:inline-flex; align-items:center; gap:7px;"><i style="width:12px; height:12px; border-radius:3px; background:#34594c;"></i>每日攝取</span>
+                <span style="display:inline-flex; align-items:center; gap:7px;"><i style="width:20px; height:0; border-top:2px dashed #b45f45;"></i>每日目標</span>
+              </div>
+            </section>
           </div>
-          <footer class="page-footer"><span>每一份紀錄，都是了解自己的開始。</span><span>日常養成 <b>·</b> Firebase 雲端版</span></footer>
+          <footer class="page-footer"><span>每一份紀錄，都是了解自己的開始。</span><span>食光簿 <b>·</b> Firebase 雲端版</span></footer>
         </section>
 
         <section id="settings-page" class="page-content settings-page" data-page-content="settings" hidden>
@@ -121,7 +138,7 @@
               <section class="card account-card"><div class="account-avatar" id="settings-avatar">日</div><div><span class="eyebrow">GOOGLE ACCOUNT</span><strong id="settings-email">—</strong><button id="settings-sign-out" class="text-button" type="button">登出此帳號 ↗</button></div></section>
             </aside>
           </div>
-          <footer class="page-footer"><span>目標是參考值，不是評價。</span><span>日常養成 <b>·</b> Firebase 雲端版</span></footer>
+          <footer class="page-footer"><span>目標是參考值，不是評價。</span><span>食光簿 <b>·</b> Firebase 雲端版</span></footer>
         </section>
       </main>
       <nav class="mobile-nav" aria-label="手機導覽"><button class="active" data-page="today" type="button"><span>◷</span>今日</button><button data-page="settings" type="button"><span>◎</span>設定</button></nav>
@@ -132,3 +149,4 @@
     <dialog id="confirm-dialog" class="app-dialog confirm-dialog"><div id="confirm-dialog-content"></div></dialog>
   </body>
 </html>
+
