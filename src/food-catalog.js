@@ -1,4 +1,6 @@
-// 課程展示用的模擬目錄；營養數值為示範資料，正式串接前需換成有來源的授權資料。
+// 課程展示用的模擬目錄；這個標記不是正式營養資料來源或官方版本。
+export const FOOD_DATASET_VERSION = "demo-unverified-v1";
+
 export const FOOD_CATALOG = [
   { id: "rice", name: "白飯", aliases: ["米飯", "飯"], category: "主食", baseAmount: 100, unit: "g", calories: 130, protein: 2.4, carbs: 28.6, fat: 0.3 },
   { id: "quinoa", name: "藜麥（熟）", aliases: ["藜麥"], category: "主食", baseAmount: 100, unit: "g", calories: 120, protein: 4.4, carbs: 21.3, fat: 1.9 },
@@ -24,7 +26,11 @@ export const FOOD_CATALOG = [
   { id: "almonds", name: "杏仁", aliases: ["杏仁果"], category: "堅果", baseAmount: 100, unit: "g", calories: 579, protein: 21, carbs: 22, fat: 50 },
   { id: "olive-oil", name: "橄欖油", aliases: ["油"], category: "調味", baseAmount: 100, unit: "g", calories: 884, protein: 0, carbs: 0, fat: 100 },
   { id: "rice-noodle", name: "米粉（熟）", aliases: ["米粉"], category: "主食", baseAmount: 100, unit: "g", calories: 109, protein: 1.8, carbs: 25, fat: 0.2 },
-];
+].map((food) => ({
+  ...food,
+  nutritionSource: "課程展示資料（來源未核實）",
+  nutritionDatasetVersion: FOOD_DATASET_VERSION,
+}));
 
 // Household measures are opt-in and food-specific. Each conversion value is
 // the number of the food's base units represented by one selectable unit.

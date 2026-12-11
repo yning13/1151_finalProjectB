@@ -80,6 +80,8 @@ export function makeCatalogItem(food, amount = food.baseAmount, source = "catalo
       carbs: food.carbs,
       fat: food.fat,
     },
+    nutritionSource: food.nutritionSource || "來源未核實",
+    nutritionDatasetVersion: food.nutritionDatasetVersion || null,
     source,
     aiEstimate: source === "ai" ? { estimatedAmount: Number(amount), estimatedUnit: selectedUnit.label, note: "模擬影像辨識候選" } : null,
   };
