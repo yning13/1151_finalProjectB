@@ -4,9 +4,10 @@ import {
 } from "./domain.js";
 import { FOOD_CATALOG, getFoodById, getFoodUnitOptions, searchFoods } from "./food-catalog.js";
 import {
-  clearDemoData, deleteMeal, deleteWorkout, getSession, loadUserState,
-  saveMeal, saveProfile, saveWorkout, signInDemo, signOutDemo,
+  deleteMeal, deleteWorkout, loadUserState, observeAuthState,
+  saveMeal, saveProfile, saveWorkout, signInWithGoogle, signOutUser,
 } from "./data-service.js";
+import { isFirebaseConfigured } from "./firebase-config.js";
 import { recognizeMealImage } from "./mock-ai-service.js";
 import { compressImage } from "./image-service.js";
 
@@ -55,15 +56,22 @@ function timeInTimezone(timezone = activeTimezone()) {
   return `${values.hour}:${values.minute}`;
 }
 
-function setScreen() {
-  session = getSession();
-  if (!session) {
+async function setScreen(firebaseUser) {
+  if (!firebaseUser) {
+    session = null;
+    userState = null;
     loginView.hidden = false;
     appView.hidden = true;
     return;
   }
-  userState = loadUserState(session.uid);
-  selectedDate ||= getDateInTimezone(new Date(), userState.profile?.timezone || "Asia/Taipei");
+  session = {
+    uid: firebaseUser.uid,
+    displayName: firebaseUser.displayName || "日常使用者",
+    email: firebaseUser.email || "",
+    photoURL: firebaseUser.photoURL || "",
+  };
+  userState = await loadUserState(session.uid);
+  selectedDate = getDateInTimezone(new Date(), userState.profile?.timezone || "Asia/Taipei");
   loginView.hidden = true;
   appView.hidden = false;
   if (!userState.profile) switchPage("settings");
@@ -263,7 +271,7 @@ function syncDraftFromDialog() {
   return Boolean(mealDraft.localDate && mealDraft.time);
 }
 
-function saveCurrentMeal() {
+async function saveCurrentMeal() {
   if (!syncDraftFromDialog()) {
     notify("請填寫有效的食物名稱、份量、日期與時間。", "error");
     return;
@@ -279,8 +287,8 @@ function saveCurrentMeal() {
   mealDraft.items = mealDraft.items.map((item) => ({ ...item, name: item.name.trim(), amount: Number(item.amount) }));
   mealDraft.source = mealDraft.items.some((item) => item.source === "ai") ? "ai" : mealDraft.items.some((item) => item.source === "manual") ? "manual" : "search";
   mealDraft.eatenAt = `${mealDraft.localDate}T${mealDraft.time}:00`;
-  saveMeal(session.uid, mealDraft);
-  userState = loadUserState(session.uid);
+  await saveMeal(session.uid, mealDraft);
+  userState = await loadUserState(session.uid);
   selectedDate = mealDraft.localDate;
   closeMealDialog();
   render();
@@ -333,41 +341,43 @@ function askConfirm({ title, copy, confirmText = "確認刪除", danger = true, 
   if (!confirmDialog.open) confirmDialog.showModal();
 }
 
-function deleteMealById(mealId) {
+async function deleteMealById(mealId) {
   const meal = userState.meals.find((item) => item.id === mealId);
   if (!meal) return;
-  askConfirm({ title: "刪除這筆餐點？", copy: "刪除後會從這一天的營養統計中移除。", action: () => {
-    deleteMeal(session.uid, mealId);
-    userState = loadUserState(session.uid);
+  askConfirm({ title: "刪除這筆餐點？", copy: "刪除後會從這一天的營養統計中移除。", action: async () => {
+    await deleteMeal(session.uid, mealId);
+    userState = await loadUserState(session.uid);
     render();
     notify("餐點紀錄已刪除。");
   } });
 }
 
 function deleteWorkoutById(workoutId) {
-  askConfirm({ title: "刪除這項活動？", copy: "這項活動會從所屬日期的活動紀錄中移除。", action: () => {
-    deleteWorkout(session.uid, workoutId);
-    userState = loadUserState(session.uid);
+  askConfirm({ title: "刪除這項活動？", copy: "這項活動會從所屬日期的活動紀錄中移除。", action: async () => {
+    await deleteWorkout(session.uid, workoutId);
+    userState = await loadUserState(session.uid);
     render();
     notify("活動紀錄已刪除。");
   } });
 }
 
-function handleClick(event) {
+async function handleClick(event) {
   const target = event.target.closest("button");
   if (!target) return;
   if (target.matches("[data-page]")) return switchPage(target.dataset.page);
   if (target.matches("[data-go-settings], #top-avatar")) return switchPage("settings");
-  if (target.id === "demo-login") {
-    session = signInDemo();
-    userState = loadUserState(session.uid);
-    selectedDate = getDateInTimezone(new Date(), userState.profile?.timezone || "Asia/Taipei");
-    setScreen();
-    if (!userState.profile) notify("先設定你的每日參考目標，就能開始記錄。");
+  if (target.id === "google-login") {
+    if (!isFirebaseConfigured) return notify("Firebase 尚未設定，請先依 README 填入專案的 Web App 設定。", "error");
+    target.disabled = true;
+    try {
+      await signInWithGoogle();
+    } finally {
+      target.disabled = false;
+    }
     return;
   }
   if (target.id === "sign-out" || target.id === "settings-sign-out") {
-    signOutDemo(); session = null; userState = null; setScreen(); return;
+    await signOutUser(); return;
   }
   if (target.id === "add-meal" || target.dataset.action === "add-meal") return openMealDialog();
   if (target.id === "add-workout" || target.dataset.action === "add-workout") return openWorkoutDialog();
@@ -413,10 +423,7 @@ function handleClick(event) {
   if (target.dataset.action === "delete-workout") return deleteWorkoutById(target.dataset.id);
   if (target.dataset.action === "cancel-confirm") { pendingConfirm = null; return confirmDialog.close(); }
   if (target.dataset.action === "accept-confirm") {
-    const action = pendingConfirm; pendingConfirm = null; confirmDialog.close(); action?.(); return;
-  }
-  if (target.id === "clear-demo-data") {
-    return askConfirm({ title: "清除此瀏覽器的展示資料？", copy: "這會移除目前瀏覽器內的目標、餐點及活動紀錄。此操作無法復原。", confirmText: "清除資料", action: () => { clearDemoData(); session = null; userState = null; selectedDate = null; setScreen(); notify("展示資料已清除。"); } });
+    const action = pendingConfirm; pendingConfirm = null; confirmDialog.close(); await action?.(); return;
   }
 }
 
@@ -515,7 +522,7 @@ function handleInput(event) {
   }
 }
 
-function handleSubmit(event) {
+async function handleSubmit(event) {
   event.preventDefault();
   const form = event.target;
   if (form.id === "profile-form") {
@@ -525,8 +532,8 @@ function handleSubmit(event) {
     const limits = { calories: 10000, protein: 1000, carbs: 1500, fat: 500 };
     if (Object.entries(dailyTargets).some(([key, value]) => value > limits[key])) return notify("有目標超過欄位允許上限，請檢查數值。", "error");
     const wasNew = !userState.profile;
-    saveProfile(session.uid, { displayName: String(data.get("displayName")).trim(), timezone: String(data.get("timezone")), dailyTargets });
-    userState = loadUserState(session.uid);
+    await saveProfile(session.uid, { displayName: String(data.get("displayName")).trim(), timezone: String(data.get("timezone")), dailyTargets });
+    userState = await loadUserState(session.uid);
     selectedDate = getDateInTimezone(new Date(), activeTimezone());
     render();
     notify(wasNew ? "設定完成，開始記錄你的日常吧。" : "個人設定已更新。");
@@ -548,8 +555,8 @@ function handleSubmit(event) {
     const durationMinutes = Number(data.get("durationMinutes"));
     if (!(durationMinutes > 0) || durationMinutes > 1440) return notify("活動時間需介於 1 至 1440 分鐘。", "error");
     const workout = { id: form.dataset.id, activityType: String(data.get("activityType")), localDate: String(data.get("localDate")), time: String(data.get("time")), durationMinutes, intensity: String(data.get("intensity")), note: String(data.get("note") || "").trim() };
-    saveWorkout(session.uid, workout);
-    userState = loadUserState(session.uid);
+    await saveWorkout(session.uid, workout);
+    userState = await loadUserState(session.uid);
     selectedDate = workout.localDate;
     workoutDialog.close();
     render();
@@ -557,10 +564,19 @@ function handleSubmit(event) {
   }
 }
 
-document.addEventListener("click", handleClick);
+function showAppError(error) {
+  console.error(error);
+  if (error?.code === "auth/unauthorized-domain") {
+    return notify("此網站網域尚未加入 Firebase Authentication 的授權網域。", "error");
+  }
+  if (error?.code === "auth/popup-closed-by-user") return;
+  notify(error?.message || "操作失敗，請稍後再試。", "error");
+}
+
+document.addEventListener("click", (event) => { void handleClick(event).catch(showAppError); });
 document.addEventListener("change", handleChange);
 document.addEventListener("input", handleInput);
-document.addEventListener("submit", handleSubmit);
+document.addEventListener("submit", (event) => { void handleSubmit(event).catch(showAppError); });
 mealDialog.addEventListener("close", () => {
   if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
   currentImageUrl = null; currentImageFile = null; mealDraft = null;
@@ -578,6 +594,7 @@ mealDialog.addEventListener("drop", (event) => {
   renderMealDialog();
 });
 $("#profile-form").addEventListener("input", () => { $("#profile-saved").textContent = "尚未儲存變更"; });
-$("#profile-form").addEventListener("submit", () => { $("#profile-saved").textContent = "已儲存"; });
 
-setScreen();
+observeAuthState((firebaseUser) => {
+  void setScreen(firebaseUser).catch(showAppError);
+});

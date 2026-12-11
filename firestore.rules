@@ -1,0 +1,164 @@
+rules_version = '2';
+
+// Assumed data model:
+// users/{uid}: profile, displayName, email, updatedAt.
+//   profile: displayName (1-32 chars), timezone (supported zone),
+//   dailyTargets (calories 1-10000, protein 1-1000, carbs 1-1500, fat 1-500).
+// users/{uid}/meals/{mealId}: id, mealType, localDate, time, items (1-30),
+//   source, confirmed, eatenAt, createdAt, updatedAt.
+// users/{uid}/workouts/{workoutId}: id, activityType, localDate, time,
+//   durationMinutes (1-1440), intensity, note (0-120 chars), timestamps.
+// users/{uid}/dailySummaries/{date}: backend-only aggregate written by Functions.
+// All data is private to the UID in the path. Documents are never public.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == resource.data.uid;
+    }
+
+    function validDate(value) {
+      return value is string && value.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function validTime(value) {
+      return value is string && value.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function validProfile(profile) {
+      return profile is map
+        && profile.keys().hasAll(['displayName', 'timezone', 'dailyTargets'])
+        && profile.keys().hasOnly(['displayName', 'timezone', 'dailyTargets'])
+        && profile.displayName is string
+        && profile.displayName.size() >= 1
+        && profile.displayName.size() <= 32
+        && profile.timezone in ['Asia/Taipei', 'Asia/Tokyo', 'America/Los_Angeles', 'UTC']
+        && profile.dailyTargets is map
+        && profile.dailyTargets.keys().hasAll(['calories', 'protein', 'carbs', 'fat'])
+        && profile.dailyTargets.keys().hasOnly(['calories', 'protein', 'carbs', 'fat'])
+        && profile.dailyTargets.calories is number
+        && profile.dailyTargets.calories >= 1 && profile.dailyTargets.calories <= 10000
+        && profile.dailyTargets.protein is number
+        && profile.dailyTargets.protein >= 1 && profile.dailyTargets.protein <= 1000
+        && profile.dailyTargets.carbs is number
+        && profile.dailyTargets.carbs >= 1 && profile.dailyTargets.carbs <= 1500
+        && profile.dailyTargets.fat is number
+        && profile.dailyTargets.fat >= 1 && profile.dailyTargets.fat <= 500;
+    }
+
+    function validUser(uid) {
+      return request.resource.data.keys().hasAll(['profile', 'displayName', 'email', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['profile', 'displayName', 'email', 'updatedAt'])
+        && validProfile(request.resource.data.profile)
+        && request.resource.data.displayName == request.resource.data.profile.displayName
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.updatedAt == request.time
+        && uidUnchanged();
+    }
+
+    function validMeal(uid, mealId) {
+      return request.resource.data.keys().hasAll([
+          'id', 'mealType', 'localDate', 'time', 'items', 'source',
+          'confirmed', 'eatenAt', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id', 'mealType', 'localDate', 'time', 'items', 'source',
+          'confirmed', 'eatenAt', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.id == mealId
+        && request.resource.data.mealType in ['早餐', '午餐', '晚餐', '點心']
+        && validDate(request.resource.data.localDate)
+        && validTime(request.resource.data.time)
+        && request.resource.data.eatenAt is string
+        && request.resource.data.eatenAt.size() == 19
+        && request.resource.data.items is list
+        && request.resource.data.items.size() >= 1
+        && request.resource.data.items.size() <= 30
+        && request.resource.data.source in ['ai', 'manual', 'search']
+        && request.resource.data.confirmed == true
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && uidUnchanged();
+    }
+
+    function validWorkout(uid, workoutId) {
+      return request.resource.data.keys().hasAll([
+          'id', 'activityType', 'localDate', 'time', 'durationMinutes',
+          'intensity', 'note', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id', 'activityType', 'localDate', 'time', 'durationMinutes',
+          'intensity', 'note', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.id == workoutId
+        && request.resource.data.activityType in [
+          '戶外健走', '跑步', '瑜伽', '伸展放鬆', '重訓', '騎自行車', '游泳', '其他活動'
+        ]
+        && validDate(request.resource.data.localDate)
+        && validTime(request.resource.data.time)
+        && request.resource.data.durationMinutes is number
+        && request.resource.data.durationMinutes >= 1
+        && request.resource.data.durationMinutes <= 1440
+        && request.resource.data.intensity in ['low', 'medium', 'high']
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 120
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && uidUnchanged();
+    }
+
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isOwner(uid) && validUser(uid);
+      allow update: if isOwner(uid) && validUser(uid) && uidNotModified();
+      allow delete: if false;
+
+      match /meals/{mealId} {
+        allow get, list: if isOwner(uid);
+        allow create: if isOwner(uid) && validMeal(uid, mealId);
+        allow update: if isOwner(uid)
+          && validMeal(uid, mealId)
+          && uidNotModified()
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(uid);
+      }
+
+      match /workouts/{workoutId} {
+        allow get, list: if isOwner(uid);
+        allow create: if isOwner(uid) && validWorkout(uid, workoutId);
+        allow update: if isOwner(uid)
+          && validWorkout(uid, workoutId)
+          && uidNotModified()
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(uid);
+      }
+
+      match /dailySummaries/{date} {
+        allow read, write: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "daily-wellness-functions",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "daily-wellness-frontend": "file:..",
+    "firebase-admin": "^13.4.0",
+    "firebase-functions": "^6.4.0"
+  }
+}
