@@ -41,6 +41,11 @@ const MEAL_ICONS = { 早餐: "◒", 午餐: "◉", 晚餐: "◍", 點心: "✳" 
 const WORKOUT_TYPES = ["戶外健走", "跑步", "瑜伽", "伸展放鬆", "重訓", "騎自行車", "游泳", "其他活動"];
 const MANUAL_UNIT_OPTIONS = ["g", "ml", "份", "顆", "碗", "杯", "片"];
 const WORKOUT_ICONS = { 戶外健走: "⌁", 跑步: "↗", 瑜伽: "✳", 伸展放鬆: "⌒", 重訓: "▤", 騎自行車: "⌁", 游泳: "≈", 其他活動: "＋" };
+const MACRO_COLORS = [
+  { key: "protein", color: "#7c9a82" },
+  { key: "carbs", color: "#d89a68" },
+  { key: "fat", color: "#9887ad" },
+];
 const NUTRIENTS = [
   { key: "protein", label: "蛋白質", color: "green" },
   { key: "carbs", label: "碳水化合物", color: "orange" },
@@ -145,12 +150,18 @@ function renderDashboard() {
 function renderCalorieTrend(endDate, calorieTarget) {
   const host = $("#calorie-trend-chart");
   const mealsByDate = new Map();
+  const macrosByDate = new Map();
 
   // Match the dashboard's confirmed-meal rule and group strictly by the stored localDate.
   for (const meal of userState.meals || []) {
     if (meal.confirmed !== true || !/^\d{4}-\d{2}-\d{2}$/.test(meal.localDate || "")) continue;
-    const calories = calculateMeal(meal).calories;
-    mealsByDate.set(meal.localDate, (mealsByDate.get(meal.localDate) || 0) + calories);
+    const total = calculateMeal(meal);
+    mealsByDate.set(meal.localDate, (mealsByDate.get(meal.localDate) || 0) + total.calories);
+    const macros = macrosByDate.get(meal.localDate) || { protein: 0, carbs: 0, fat: 0 };
+    macros.protein += Number(total.protein) || 0;
+    macros.carbs += Number(total.carbs) || 0;
+    macros.fat += Number(total.fat) || 0;
+    macrosByDate.set(meal.localDate, macros);
   }
 
   const days = Array.from({ length: 7 }, (_, index) => {
@@ -159,6 +170,7 @@ function renderCalorieTrend(endDate, calorieTarget) {
       localDate,
       calories: mealsByDate.get(localDate) || 0,
       hasRecords: mealsByDate.has(localDate),
+      macros: macrosByDate.get(localDate) || { protein: 0, carbs: 0, fat: 0 },
       label: String(Number(localDate.slice(8))),
     };
   });
@@ -186,14 +198,29 @@ function renderCalorieTrend(endDate, calorieTarget) {
     const valueY = yFor(day.calories);
     const barHeight = Math.max(0, chart.bottom - valueY);
     const emptyColumn = `<rect x="${barX}" y="${chart.top}" width="${barWidth}" height="${plotHeight}" rx="4" fill="#f1f3ee" stroke="#cbd5cb" stroke-width="1" />`;
-    const valueBar = day.hasRecords && barHeight > 0
-      ? `<rect x="${barX}" y="${valueY}" width="${barWidth}" height="${barHeight}" rx="4" fill="#34594c" />`
-      : "";
+    // 三大營養素以 4/4/9 kcal/g 換算熱量占比，再按當日總熱量等比例分配柱高。
+    const macroKcal = { protein: day.macros.protein * 4, carbs: day.macros.carbs * 4, fat: day.macros.fat * 9 };
+    const macroSum = macroKcal.protein + macroKcal.carbs + macroKcal.fat;
+    let valueBar = "";
+    if (day.hasRecords && barHeight > 0) {
+      if (macroSum > 0) {
+        const clipId = `trend-clip-${index}`;
+        let cursor = chart.bottom;
+        const segments = MACRO_COLORS.map(({ key, color }) => {
+          const segmentHeight = barHeight * (macroKcal[key] / macroSum);
+          cursor -= segmentHeight;
+          return segmentHeight > 0 ? `<rect x="${barX}" y="${cursor}" width="${barWidth}" height="${segmentHeight}" fill="${color}" />` : "";
+        }).join("");
+        valueBar = `<clipPath id="${clipId}"><rect x="${barX}" y="${valueY}" width="${barWidth}" height="${barHeight}" rx="4" /></clipPath><g clip-path="url(#${clipId})">${segments}</g>`;
+      } else {
+        valueBar = `<rect x="${barX}" y="${valueY}" width="${barWidth}" height="${barHeight}" rx="4" fill="#34594c" />`;
+      }
+    }
     const valueLabel = day.hasRecords
       ? `<text x="${center}" y="${Math.max(chart.top + 13, valueY - 7)}" text-anchor="middle" fill="#263f35" font-size="14" font-weight="700">${Math.round(day.calories).toLocaleString("zh-TW")}</text>`
       : "";
     const dateLabel = `<text x="${center}" y="${chart.bottom + 23}" text-anchor="middle" fill="#536158" font-size="14" font-weight="600">${esc(day.label)}</text>`;
-    const title = `<title>${esc(day.localDate)}：${day.hasRecords ? `${Math.round(day.calories).toLocaleString("zh-TW")} kcal` : "沒有餐點紀錄"}</title>`;
+    const title = `<title>${esc(day.localDate)}：${day.hasRecords ? `${Math.round(day.calories).toLocaleString("zh-TW")} kcal（蛋白質 ${day.macros.protein.toFixed(0)} g、碳水 ${day.macros.carbs.toFixed(0)} g、脂肪 ${day.macros.fat.toFixed(0)} g）` : "沒有餐點紀錄"}</title>`;
     return `<g>${title}${emptyColumn}${valueBar}${valueLabel}${dateLabel}</g>`;
   }).join("");
 
@@ -304,7 +331,7 @@ function renderMealDialog() {
   if (mealTab === "photo") {
     panel = `<div class="photo-drop" id="photo-drop"><input id="meal-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="選擇餐點照片" />${currentImageUrl ? `<img class="image-preview" src="${currentImageUrl}" alt="所選餐點照片預覽" />` : `<span class="upload-symbol">⌁</span><strong>選一張照片，開始整理這餐</strong><span>JPG、PNG 或 WebP · 單張小於 5 MB</span>`}<button class="button button-outline button-small" data-action="choose-photo" type="button">${currentImageUrl ? "更換照片" : "選擇照片"}</button></div><p class="photo-note">照片會傳送至 Google Gemini 進行辨識。辨識結果為估算候選，請依實際餐點調整。</p><div id="ai-status" aria-live="polite"></div><div class="ai-action-row"><p class="muted">辨識結果不會自動加入紀錄。</p><button id="run-recognition" class="button button-dark button-small" type="button" ${currentImageFile ? "" : "disabled"}>✳ AI 影像辨識</button></div>`;
   } else if (mealTab === "search") {
-    panel = `<label class="search-box"><span>⌕</span><input id="food-search" type="search" value="${esc(mealSearchQuery)}" placeholder="搜尋常見食物，例如：雞蛋、地瓜" autocomplete="off" /></label><div id="food-results" class="food-results">${renderFoodResults(searchFoods(mealSearchQuery))}</div><p class="photo-note">標示「食藥署資料庫」的食物，數值取自衛福部食藥署食品營養成分資料庫（資料集更新日 2026-10-05），多為生重或乾重。</p>`;
+    panel = `<label class="search-box"><span>⌕</span><input id="food-search" type="search" value="${esc(mealSearchQuery)}" placeholder="搜尋常見食物，例如：雞蛋、地瓜" autocomplete="off" /></label><div id="food-results" class="food-results">${renderFoodResults(searchFoods(mealSearchQuery))}</div><p class="photo-note">標示「食藥署資料庫」的食物，數值取自衛福部食藥署食品營養成分資料庫（資料集更新日 2026-10-05），多為生重或乾重；標示「示範資料」的項目尚未核實。</p>`;
   } else {
     panel = `<form id="manual-food-form"><div class="manual-grid"><label class="field"><span>食物名稱</span><input name="name" maxlength="60" required placeholder="例如：家常燉蔬菜" /></label><label class="field"><span>份量</span><div class="input-unit"><input class="amount-unit-value" name="amount" type="number" min="0.1" max="10000" step="0.1" value="1" required /><select class="unit-select" name="unit" aria-label="手動食物份量單位">${MANUAL_UNIT_OPTIONS.map((unit) => `<option value="${unit}" ${unit === "份" ? "selected" : ""}>${unit}</option>`).join("")}</select></div></label><label class="field"><span>熱量</span><div class="input-unit"><input name="calories" type="number" min="0" max="10000" step="0.1" value="0" required /><span>kcal</span></div></label><label class="field"><span>蛋白質</span><div class="input-unit"><input name="protein" type="number" min="0" max="1000" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>碳水化合物</span><div class="input-unit"><input name="carbs" type="number" min="0" max="1500" step="0.1" value="0" required /><span>g</span></div></label><label class="field"><span>脂肪</span><div class="input-unit"><input name="fat" type="number" min="0" max="500" step="0.1" value="0" required /><span>g</span></div></label></div><div class="form-actions"><button class="button button-outline button-small" type="submit">加入手動食物 <span>＋</span></button><span class="muted">營養值以所選單位與份量為基準，不會自動換算。</span></div></form>`;
   }
